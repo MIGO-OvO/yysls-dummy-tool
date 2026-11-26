@@ -1,0 +1,34 @@
+const keys: Record<string, string> = {
+  Tab: 'K9', Enter: 'K13', Esc: 'K27', Space: 'K32', Left: 'K37', Up: 'K38', Right: 'K39', Down: 'K40',
+  Shift: 'K160', RShift: 'K161', Ctrl: 'K162', RCtrl: 'K163', Alt: 'K164', RAlt: 'K165',
+  LMB: 'M1', RMB: 'M2', MMB: 'M3', Mouse4: 'M4', Mouse5: 'M5',
+  WheelUp: 'WheelUp', WheelDown: 'WheelDown', WheelLeft: 'WheelLeft', WheelRight: 'WheelRight',
+}
+export const keyLabel = (key: string) => {
+  const alias = Object.keys(keys).find(s => keys[s] === key)
+  if (alias) return alias
+  const v = Number(key.slice(1))
+  if (key.startsWith('K') && ((v >= 65 && v <= 90) || (v >= 48 && v <= 57))) return String.fromCharCode(v)
+  if (v >= 112 && v <= 135) return 'F' + (v - 111)
+  return key
+}
+export function keyCode(value: string): string {
+  const s = value.trim()
+  const alias = Object.keys(keys).find(k => k.toUpperCase() === s.toUpperCase())
+  if (alias) return keys[alias]
+  if (/^[A-Z0-9]$/i.test(s)) return 'K' + s.toUpperCase().charCodeAt(0)
+  if (/^F([1-9]|1\d|2[0-4])$/i.test(s)) return 'K' + (111 + Number(s.slice(1)))
+  if (/^K\d{1,3}$/i.test(s) && Number(s.slice(1)) >= 8 && Number(s.slice(1)) <= 254) return 'K' + Number(s.slice(1))
+  if (/^M[1-5]$/i.test(s)) return s.toUpperCase()
+  throw Error('无法识别键位 ' + s)
+}
+export function keyboardCode(e: Pick<KeyboardEvent, 'code' | 'keyCode'>) {
+  const physical: Record<string, number> = { ShiftLeft: 160, ShiftRight: 161, ControlLeft: 162, ControlRight: 163, AltLeft: 164, AltRight: 165 }
+  return 'K' + (physical[e.code] ?? e.keyCode)
+}
+export const chordLabel = (chord: string[] | undefined) => chord?.map(keyLabel).join(' + ') ?? '未设置'
+export const common: Record<string, string> = {
+  light: '轻击', heavy: '重击', charge: '重击蓄力', charge_light: '轻击蓄力', skill: '武学技', special: '特殊技',
+  follow: '武学派生', alt_follow: '轻击派生', heavy_follow: '重击派生', switch: '切换武器', dodge: '闪避',
+  parry: '卸势', jump: '跳跃', art1: '奇术 1', art2: '奇术 2', art3: '奇术 3', art4: '奇术 4',
+}

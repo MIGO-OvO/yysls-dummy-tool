@@ -1,0 +1,359 @@
+use std::{
+    collections::HashSet,
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
+use yysls_dummy_tool::{
+    engine::{execute, Input, Report},
+    model::*,
+    native::Target,
+    recording::{convert, RecordingSession},
+    results::*,
+    screenshot::{self, Region},
+    store::Store,
+};
+fn presets() -> Vec<Project> {
+    serde_json::from_str(include_str!("../../templates/presets.json")).unwrap()
+}
+fn target() -> Target {
+    Target {
+        hwnd: 0,
+        pid: 0,
+        title: "独立回归夹具".into(),
+    }
+}
+fn setup() -> (PathBuf, Store) {
+    let file = std::env::temp_dir().join(format!("dummy-{}.sqlite", id()));
+    let db = Store::open(&file).unwrap();
+    (file, db)
+}
+
+#[test]
+fn each_template_compiles_and_record_conversion_is_reusable() {
+    let s: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    for p in presets() {
+        assert!(!compile(&p).unwrap().events.is_empty(), "{}", p.build.name);
+        let mut fixture = s.clone();
+        fixture.project.build = p.build;
+        let generated = convert(&fixture, 0, s.duration_us).unwrap();
+        assert_eq!(compile(&generated).unwrap().events.len(), 16);
+    }
+}
+#[test]
+fn recording_roundtrip_through_sqlite_preserves_input_and_order() {
+    let session: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    let generated = convert(&session, 0, session.duration_us).unwrap();
+    let expected: Vec<_> = session
+        .raw
+        .iter()
+        .filter(|r| !r.repeat)
+        .map(|r| r.input.clone())
+        .collect();
+    let (file, db) = setup();
+    db.insert("recording", &session.id, &session).unwrap();
+    db.project(generated.clone()).unwrap();
+    drop(db);
+    let db = Store::open(&file).unwrap();
+    let reopened: Project = db.get("project", &generated.id).unwrap().unwrap();
+    let events = compile(&reopened).unwrap().events;
+    assert_eq!(&events[..events.len() - 1], expected);
+    let up = events.last().unwrap();
+    assert!(up.repaired && up.op == Op::Up && up.code == "M5" && up.at_us == 5_200_000);
+    assert_eq!(db.recording(&session.id).unwrap().raw.len(), 16);
+    assert_eq!(db.recording(&session.id).unwrap().raw[1].repeat, true);
+    let cropped = convert(&session, 400_000, 1_000_000).unwrap();
+    let clipped = compile(&cropped).unwrap();
+    assert_eq!(clipped.events[0].at_us, 0);
+    assert!(clipped.events[0].repaired && clipped.events.last().unwrap().repaired);
+    drop(db);
+    fs::remove_file(file).unwrap();
+}
+#[test]
+fn loops_preserve_release_before_next_press_and_layout_is_inert() {
+    let mut p = presets().remove(0);
+    let original = compile(&p).unwrap();
+    p.rotation.layout.positions.get_mut("charge").unwrap().x += 456.;
+    assert_eq!(compile(&p).unwrap().events, original.events);
+    let node = p
+        .rotation
+        .nodes
+        .iter_mut()
+        .find(|n| n.kind == Kind::Loop)
+        .unwrap();
+    node.body[0].down_order = 1;
+    node.body[0].up_order = 2;
+    node.gap_us = 0;
+    node.duration_us = node.body[0].duration_us * i64::from(node.count);
+    let plan = compile(&p).unwrap();
+    let pair: Vec<_> = plan
+        .events
+        .iter()
+        .filter(|a| a.at_us == 3_000_000)
+        .map(|a| a.op)
+        .collect();
+    assert_eq!(pair, [Op::Up, Op::Down]);
+    p.rotation.nodes[0].next = None;
+    assert!(compile(&p).unwrap_err().contains("连线"));
+}
+struct Receiver<'a> {
+    held: HashSet<String>,
+    cause: &'a str,
+    cancel: &'a AtomicBool,
+}
+impl Input for Receiver<'_> {
+    fn foreground(&self) -> bool {
+        self.cause != "focus" || self.held.is_empty()
+    }
+    fn send(&mut self, a: &Atom) -> Result<()> {
+        if self.cause == "failure" && a.op == Op::Down && a.code == "K69" {
+            return Err("注入测试失败".into());
+        }
+        match a.op {
+            Op::Down => {
+                assert!(self.held.insert(a.code.clone()));
+                if self.cause == "stop" {
+                    self.cancel.store(true, Ordering::Release);
+                }
+            }
+            Op::Up => {
+                assert!(self.held.remove(&a.code));
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+}
+#[test]
+fn keys_released_after_stop_focus_failure_and_completion() {
+    let plan = Plan {
+        duration_us: 20_000,
+        events: vec![
+            Atom::key(0, 1, Op::Down, "K162"),
+            Atom::key(1_500, 2, Op::Down, "K69"),
+            Atom::key(9_000, 3, Op::Up, "K69"),
+            Atom::key(14_000, 4, Op::Up, "K162"),
+        ],
+    };
+    for (cause, status) in [
+        ("stop", "手动停止"),
+        ("focus", "目标窗口失焦"),
+        ("failure", "发送 K69 失败"),
+        ("normal", "完成"),
+    ] {
+        let cancel = AtomicBool::new(false);
+        let mut receiver = Receiver {
+            held: HashSet::new(),
+            cause,
+            cancel: &cancel,
+        };
+        let r = execute(&plan, &mut receiver, &cancel, |_, _| ());
+        assert!(r.reason.starts_with(status), "{}", r.reason);
+        assert!(receiver.held.is_empty(), "{cause}");
+        assert_eq!(r.cleanup.len(), usize::from(cause != "normal"));
+    }
+}
+fn protocol() -> Protocol {
+    Protocol {
+        duration_us: 4_000_000,
+        tolerance_us: 20_000,
+        dummy: "普通木桩".into(),
+        resources: "满资源".into(),
+        buffs: "装备增益".into(),
+        origin: "倒计时归零".into(),
+        preparation: "倒计时外".into(),
+        tails: "窗口内".into(),
+    }
+}
+fn settled(dps: f64) -> Settlement {
+    Settlement {
+        damage: Some(dps * 4.),
+        dps: Some(dps),
+        duration_us: Some(4_000_000),
+        image_id: None,
+        ocr: None,
+        observation: String::new(),
+        exclusion: String::new(),
+        timing_note: String::new(),
+        include_outside_tolerance: false,
+    }
+}
+fn test_run(p: Project, dps: f64, round: u32) -> TestRun {
+    TestRun {
+        id: id(),
+        schema_version: 1,
+        created_at: now(),
+        updated_at: now(),
+        target: target(),
+        task_id: Some("ab".into()),
+        round,
+        group: (if round % 2 == 0 { "A" } else { "B" }).into(),
+        snapshot: Variant {
+            project: p.clone(),
+            gear: Gear {
+                name: "套装".into(),
+                stats: "会心，说明 \"快照\"".into(),
+                arts: "同配置".into(),
+                graduation: None,
+            },
+            baseline: Some(Benchmark {
+                dps: 100.,
+                source: "测试协议夹具".into(),
+            }),
+        },
+        protocol: protocol(),
+        plan: compile(&p).unwrap(),
+        report: Report {
+            reason: "完成".into(),
+            elapsed_us: 4_000_000,
+            events: vec![],
+            cleanup: vec![],
+            metrics: Default::default(),
+        },
+        settlement: Some(settled(dps)),
+    }
+}
+#[test]
+fn ab_statistics_snapshot_and_csv_survive_project_changes() {
+    let p = presets().remove(0);
+    let mut runs: Vec<_> = [100., 120., 110., 140., 500., 130.]
+        .into_iter()
+        .enumerate()
+        .map(|(i, d)| test_run(p.clone(), d, i as u32))
+        .collect();
+    runs[4].settlement.as_mut().unwrap().duration_us = Some(8_000_000);
+    let (file, db) = setup();
+    for r in &runs {
+        db.insert("run", &r.id, r).unwrap();
+    }
+    let mut revised = p.clone();
+    revised.build.name = "已修改".into();
+    db.project(revised).unwrap();
+    let restored: Vec<TestRun> = db.list("run").unwrap();
+    assert!(restored
+        .iter()
+        .all(|r| r.snapshot.project.build.name == "裂石·钧"));
+    let a = statistics(&restored, "A", runs[0].snapshot.baseline.as_ref());
+    let b = statistics(&restored, "B", None);
+    assert_eq!(
+        (a.n, a.mean, a.median, a.target_percent),
+        (2, Some(105.), Some(105.), Some(105.))
+    );
+    assert_eq!(
+        (b.n, b.mean, b.min, b.max),
+        (3, Some(130.), Some(120.), Some(140.))
+    );
+    let table = csv(&restored);
+    assert!(
+        table.starts_with('\u{feff}')
+            && table.contains("会心，说明 \"\"快照\"\"")
+            && table.contains("结算时长超出协议容差")
+    );
+    let task = Task {
+        id: "ab".into(),
+        name: "轮次".into(),
+        created_at: now(),
+        updated_at: now(),
+        schema_version: 1,
+        a: runs[0].snapshot.clone(),
+        b: Some(runs[1].snapshot.clone()),
+        protocol: protocol(),
+        rounds: 5,
+        interval_ms: 1000,
+    };
+    task.validate().unwrap();
+    assert_eq!(task.total(), 10);
+    let groups: String = (0..task.total()).map(|i| task.variant(i).0).collect();
+    assert_eq!(groups, "ABABABABAB");
+    drop(db);
+    fs::remove_file(file).unwrap();
+}
+#[test]
+fn ocr_parser_handles_chinese_units_and_clock() {
+    let raw = "總傷害 １.２５億\nDPS 9.4萬\n統計時長 02：05.750";
+    assert_eq!(
+        screenshot::parse(raw),
+        (Some(125_000_000.), Some(94_000.), Some(125_750_000))
+    );
+}
+#[test]
+fn windows_ocr_fixture_preserves_raw_and_correction() {
+    let bytes = include_bytes!("../../examples/ocr-settlement.png");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/ocr-settlement.png");
+    let (info, _) = screenshot::import(&path, 96).unwrap();
+    let region = Region {
+        x: 72,
+        y: 38,
+        width: 705,
+        height: 250,
+        dpi: 96,
+        scale: 2,
+        language: String::new(),
+    };
+    let read = screenshot::recognize(bytes, region).unwrap();
+    println!("OCR {}: {:?}", read.engine_language, read.text);
+    assert_eq!(
+        (read.damage, read.dps, read.duration_us),
+        (Some(1_234_567.), Some(10_288.), Some(120_000_000))
+    );
+    let (file, db) = setup();
+    db.add_image(&info, bytes).unwrap();
+    let run = test_run(presets().remove(0), 600., 0);
+    db.insert("run", &run.id, &run).unwrap();
+    let mut result = settled(10_289.);
+    result.image_id = Some(info.id.clone());
+    result.ocr = Some(read);
+    db.update_result(&run.id, result).unwrap();
+    drop(db);
+    let db = Store::open(&file).unwrap();
+    let stored: TestRun = db.get("run", &run.id).unwrap().unwrap();
+    let s = stored.settlement.unwrap();
+    assert_eq!(s.dps, Some(10_289.));
+    assert_eq!(s.ocr.unwrap().dps, Some(10_288.));
+    assert_eq!(db.image(&info.id).unwrap().1, bytes);
+    drop(db);
+    fs::remove_file(file).unwrap();
+}
+#[test]
+#[ignore = "120 秒调度单独运行"]
+fn benchmark_120_seconds() {
+    let flag = AtomicBool::new(false);
+    let mut backend = Receiver {
+        held: HashSet::new(),
+        cause: "normal",
+        cancel: &flag,
+    };
+    let mut events = vec![];
+    for i in 0..120 {
+        let start = 900_000 + i * 1_000_000;
+        events.push(Atom::key(start, 0, Op::Down, "K69"));
+        events.push(Atom::key(start + 25_000, 0, Op::Up, "K69"));
+    }
+    let report = execute(
+        &Plan {
+            events,
+            duration_us: 120_000_000,
+        },
+        &mut backend,
+        &flag,
+        |_, _| (),
+    );
+    println!(
+        "120s: elapsed={}us count={} p50={}us p95={}us max={}us drift={}us",
+        report.elapsed_us,
+        report.events.len(),
+        report.metrics.p50_us,
+        report.metrics.p95_us,
+        report.metrics.max_us,
+        report.metrics.drift_us
+    );
+    if let Some(path) = std::env::var_os("YYSLSTEST_BENCHMARK_OUT") {
+        fs::write(path, serde_json::to_string_pretty(&report).unwrap()).unwrap();
+    }
+    assert_eq!(report.reason, "完成");
+    assert_eq!(report.events.len(), 240);
+    assert!(backend.held.is_empty());
+    assert!(report.metrics.p95_us <= 10_000);
+}

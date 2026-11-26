@@ -1,0 +1,393 @@
+{
+  "id": "sample-overlap",
+  "schema_version": 1,
+  "name": "裂石·钧 · 蓄力与快速连点样例",
+  "created_at": "2026-11-27T00:00:00Z",
+  "project": {
+    "schema_version": 1,
+    "id": "jun-example",
+    "name": "裂石·钧 · 示例轴",
+    "template_version": "2026.09-r1",
+    "game_version": "录制测试样例",
+    "created_at": "2026-11-27T00:00:00Z",
+    "updated_at": "2026-11-27T00:00:00Z",
+    "build": {
+      "id": "jun",
+      "name": "裂石·钧",
+      "weapons": [
+        "斩雪刀法",
+        "十方破阵"
+      ],
+      "labels": [
+        {
+          "skill": "白刃杀将",
+          "special": "飞鸿踏雪",
+          "follow": "白刃杀将·斩",
+          "alt_follow": "泉下冻",
+          "charge_light": "冢上霜",
+          "heavy_follow": "拨雪寻春"
+        },
+        {
+          "skill": "燃此魂",
+          "special": "唤千军",
+          "charge": "焚此心",
+          "follow": "荡八荒·极"
+        }
+      ],
+      "sources": [
+        "https://www.yysls.cn/news/official/20250722/37780_1249067.html",
+        "https://www.yysls.cn/news/official/20250813/37780_1253522.html",
+        "https://www.yysls.cn/news/official/20260911/37780_1313677.html"
+      ]
+    },
+    "keymap": {
+      "name": "示例键位",
+      "bindings": {
+        "light": [
+          "M1"
+        ],
+        "heavy": [
+          "M2"
+        ],
+        "charge": [
+          "M2"
+        ],
+        "charge_light": [
+          "M1"
+        ],
+        "skill": [
+          "K81"
+        ],
+        "special": [
+          "K69"
+        ],
+        "follow": [
+          "K81"
+        ],
+        "alt_follow": [
+          "M1"
+        ],
+        "heavy_follow": [
+          "M2"
+        ],
+        "switch": [
+          "K9"
+        ],
+        "dodge": [
+          "K160"
+        ],
+        "parry": [
+          "K82"
+        ],
+        "jump": [
+          "K32"
+        ],
+        "art1": [
+          "K162",
+          "K69"
+        ],
+        "art2": [
+          "K50"
+        ],
+        "art3": [
+          "K51"
+        ],
+        "art4": [
+          "K52"
+        ]
+      },
+      "extra": [
+        "K160",
+        "K161",
+        "K162",
+        "K163",
+        "K164",
+        "K165",
+        "M3",
+        "M4",
+        "M5",
+        "WheelUp",
+        "WheelDown",
+        "WheelLeft",
+        "WheelRight"
+      ]
+    },
+    "rotation": {
+      "name": "裂石·钧 · 示例轴",
+      "starting_weapon": 0,
+      "calibration": "待实机标定",
+      "source": "技能搭配参考官网推荐，时间为编辑示例。",
+      "nodes": [
+        {
+          "id": "start",
+          "kind": "start",
+          "label": "开始",
+          "start_us": 0,
+          "duration_us": 0,
+          "next": "fly"
+        },
+        {
+          "id": "fly",
+          "kind": "action",
+          "label": "飞鸿踏雪",
+          "start_us": 240000,
+          "duration_us": 60000,
+          "action": "special",
+          "next": "slash"
+        },
+        {
+          "id": "slash",
+          "kind": "action",
+          "label": "白刃杀将",
+          "start_us": 750000,
+          "duration_us": 65000,
+          "action": "skill",
+          "next": "breath"
+        },
+        {
+          "id": "breath",
+          "kind": "wait",
+          "label": "调整节奏",
+          "start_us": 950000,
+          "duration_us": 350000,
+          "next": "swap"
+        },
+        {
+          "id": "swap",
+          "kind": "action",
+          "label": "切至十方破阵",
+          "start_us": 1390000,
+          "duration_us": 55000,
+          "action": "switch",
+          "next": "charge"
+        },
+        {
+          "id": "charge",
+          "kind": "action",
+          "label": "焚此心",
+          "start_us": 1700000,
+          "duration_us": 950000,
+          "action": "charge",
+          "animation_us": 1200000,
+          "next": "repeat"
+        },
+        {
+          "id": "repeat",
+          "kind": "loop",
+          "label": "轻击片段",
+          "start_us": 2920000,
+          "duration_us": 720000,
+          "count": 3,
+          "gap_us": 240000,
+          "body": [
+            {
+              "id": "repeat-light",
+              "kind": "action",
+              "label": "轻击",
+              "start_us": 0,
+              "duration_us": 80000,
+              "action": "light",
+              "next": null
+            }
+          ],
+          "next": "end"
+        },
+        {
+          "id": "end",
+          "kind": "end",
+          "label": "结束",
+          "start_us": 4000000,
+          "duration_us": 0,
+          "next": null
+        }
+      ],
+      "layout": {
+        "positions": {
+          "start": {
+            "x": 0,
+            "y": 68
+          },
+          "fly": {
+            "x": 197,
+            "y": 68
+          },
+          "slash": {
+            "x": 394,
+            "y": 68
+          },
+          "breath": {
+            "x": 591,
+            "y": 68
+          },
+          "swap": {
+            "x": 591,
+            "y": 232
+          },
+          "charge": {
+            "x": 394,
+            "y": 232
+          },
+          "repeat": {
+            "x": 197,
+            "y": 232
+          },
+          "end": {
+            "x": 0,
+            "y": 232
+          }
+        },
+        "viewport": null
+      }
+    }
+  },
+  "target": {
+    "hwnd": 0,
+    "pid": 0,
+    "title": "测试夹具"
+  },
+  "environment": {
+    "width": 1920,
+    "height": 1080,
+    "dpi": 96,
+    "motion": "WM_INPUT relative counts"
+  },
+  "motion": true,
+  "reason": "样例结束",
+  "duration_us": 5200000,
+  "raw": [
+    {
+      "at_us": 300000,
+      "order": 1,
+      "op": "down",
+      "code": "M2",
+      "device": "mouse",
+      "repeat": false
+    },
+    {
+      "at_us": 350000,
+      "order": 2,
+      "op": "down",
+      "code": "M2",
+      "device": "mouse",
+      "repeat": true
+    },
+    {
+      "at_us": 520000,
+      "order": 3,
+      "op": "down",
+      "code": "K162",
+      "device": "keyboard",
+      "repeat": false
+    },
+    {
+      "at_us": 520000,
+      "order": 4,
+      "op": "down",
+      "code": "K69",
+      "device": "keyboard",
+      "repeat": false
+    },
+    {
+      "at_us": 570000,
+      "order": 5,
+      "op": "up",
+      "code": "K69",
+      "device": "keyboard",
+      "repeat": false
+    },
+    {
+      "at_us": 610000,
+      "order": 6,
+      "op": "up",
+      "code": "K162",
+      "device": "keyboard",
+      "repeat": false
+    },
+    {
+      "at_us": 980000,
+      "order": 7,
+      "op": "down",
+      "code": "K9",
+      "device": "keyboard",
+      "repeat": false
+    },
+    {
+      "at_us": 1030000,
+      "order": 8,
+      "op": "up",
+      "code": "K9",
+      "device": "keyboard",
+      "repeat": false
+    },
+    {
+      "at_us": 1150000,
+      "order": 9,
+      "op": "up",
+      "code": "M2",
+      "device": "mouse",
+      "repeat": false
+    },
+    {
+      "at_us": 1190000,
+      "order": 10,
+      "op": "down",
+      "code": "M1",
+      "device": "mouse",
+      "repeat": false
+    },
+    {
+      "at_us": 1202000,
+      "order": 11,
+      "op": "up",
+      "code": "M1",
+      "device": "mouse",
+      "repeat": false
+    },
+    {
+      "at_us": 1210000,
+      "order": 12,
+      "op": "down",
+      "code": "M1",
+      "device": "mouse",
+      "repeat": false
+    },
+    {
+      "at_us": 1222000,
+      "order": 13,
+      "op": "up",
+      "code": "M1",
+      "device": "mouse",
+      "repeat": false
+    },
+    {
+      "at_us": 1400000,
+      "order": 14,
+      "op": "wheel",
+      "code": "WheelUp",
+      "device": "mouse",
+      "repeat": false,
+      "value": 120
+    },
+    {
+      "at_us": 1400000,
+      "order": 15,
+      "op": "move",
+      "code": "Move",
+      "device": "mouse",
+      "repeat": false,
+      "dx": 8,
+      "dy": -3
+    },
+    {
+      "at_us": 5000000,
+      "order": 16,
+      "op": "down",
+      "code": "M5",
+      "device": "mouse",
+      "repeat": false
+    }
+  ],
+  "truncated": [
+    "M5"
+  ]
+}

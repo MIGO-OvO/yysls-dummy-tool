@@ -1,0 +1,1693 @@
+{
+  "reason": "完成",
+  "elapsed_us": 120001026,
+  "events": [
+    {
+      "planned_us": 900000,
+      "actual_us": 900010,
+      "error_us": 10,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 925000,
+      "actual_us": 932422,
+      "error_us": 7422,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 1900000,
+      "actual_us": 1900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 1925000,
+      "actual_us": 1925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 2900000,
+      "actual_us": 2900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 2925000,
+      "actual_us": 2928918,
+      "error_us": 3918,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 3900000,
+      "actual_us": 3900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 3925000,
+      "actual_us": 3925008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 4900000,
+      "actual_us": 4900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 4925000,
+      "actual_us": 4925024,
+      "error_us": 24,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 5900000,
+      "actual_us": 5900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 5925000,
+      "actual_us": 5926841,
+      "error_us": 1841,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 6900000,
+      "actual_us": 6901936,
+      "error_us": 1936,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 6925000,
+      "actual_us": 6925007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 7900000,
+      "actual_us": 7900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 7925000,
+      "actual_us": 7925003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 8900000,
+      "actual_us": 8902707,
+      "error_us": 2707,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 8925000,
+      "actual_us": 8925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 9900000,
+      "actual_us": 9900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 9925000,
+      "actual_us": 9925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 10900000,
+      "actual_us": 10900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 10925000,
+      "actual_us": 10925007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 11900000,
+      "actual_us": 11902338,
+      "error_us": 2338,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 11925000,
+      "actual_us": 11925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 12900000,
+      "actual_us": 12904287,
+      "error_us": 4287,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 12925000,
+      "actual_us": 12925007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 13900000,
+      "actual_us": 13900005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 13925000,
+      "actual_us": 13925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 14900000,
+      "actual_us": 14901949,
+      "error_us": 1949,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 14925000,
+      "actual_us": 14925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 15900000,
+      "actual_us": 15905047,
+      "error_us": 5047,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 15925000,
+      "actual_us": 15925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 16900000,
+      "actual_us": 16900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 16925000,
+      "actual_us": 16925008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 17900000,
+      "actual_us": 17900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 17925000,
+      "actual_us": 17925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 18900000,
+      "actual_us": 18900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 18925000,
+      "actual_us": 18925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 19900000,
+      "actual_us": 19900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 19925000,
+      "actual_us": 19925007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 20900000,
+      "actual_us": 20900005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 20925000,
+      "actual_us": 20932399,
+      "error_us": 7399,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 21900000,
+      "actual_us": 21900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 21925000,
+      "actual_us": 21930936,
+      "error_us": 5936,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 22900000,
+      "actual_us": 22900005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 22925000,
+      "actual_us": 22925059,
+      "error_us": 59,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 23900000,
+      "actual_us": 23900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 23925000,
+      "actual_us": 23925095,
+      "error_us": 95,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 24900000,
+      "actual_us": 24900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 24925000,
+      "actual_us": 24925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 25900000,
+      "actual_us": 25900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 25925000,
+      "actual_us": 25925008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 26900000,
+      "actual_us": 26900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 26925000,
+      "actual_us": 26925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 27900000,
+      "actual_us": 27901076,
+      "error_us": 1076,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 27925000,
+      "actual_us": 27925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 28900000,
+      "actual_us": 28900018,
+      "error_us": 18,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 28925000,
+      "actual_us": 28925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 29900000,
+      "actual_us": 29903302,
+      "error_us": 3302,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 29925000,
+      "actual_us": 29925004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 30900000,
+      "actual_us": 30900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 30925000,
+      "actual_us": 30925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 31900000,
+      "actual_us": 31900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 31925000,
+      "actual_us": 31925007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 32900000,
+      "actual_us": 32900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 32925000,
+      "actual_us": 32925011,
+      "error_us": 11,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 33900000,
+      "actual_us": 33900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 33925000,
+      "actual_us": 33925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 34900000,
+      "actual_us": 34900008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 34925000,
+      "actual_us": 34925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 35900000,
+      "actual_us": 35900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 35925000,
+      "actual_us": 35930844,
+      "error_us": 5844,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 36900000,
+      "actual_us": 36900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 36925000,
+      "actual_us": 36925007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 37900000,
+      "actual_us": 37900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 37925000,
+      "actual_us": 37925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 38900000,
+      "actual_us": 38903301,
+      "error_us": 3301,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 38925000,
+      "actual_us": 38925004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 39900000,
+      "actual_us": 39900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 39925000,
+      "actual_us": 39925003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 40900000,
+      "actual_us": 40900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 40925000,
+      "actual_us": 40925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 41900000,
+      "actual_us": 41900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 41925000,
+      "actual_us": 41925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 42900000,
+      "actual_us": 42900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 42925000,
+      "actual_us": 42925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 43900000,
+      "actual_us": 43900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 43925000,
+      "actual_us": 43929423,
+      "error_us": 4423,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 44900000,
+      "actual_us": 44900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 44925000,
+      "actual_us": 44925008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 45900000,
+      "actual_us": 45900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 45925000,
+      "actual_us": 45925003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 46900000,
+      "actual_us": 46900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 46925000,
+      "actual_us": 46925013,
+      "error_us": 13,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 47900000,
+      "actual_us": 47900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 47925000,
+      "actual_us": 47925004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 48900000,
+      "actual_us": 48901383,
+      "error_us": 1383,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 48925000,
+      "actual_us": 48925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 49900000,
+      "actual_us": 49900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 49925000,
+      "actual_us": 49925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 50900000,
+      "actual_us": 50900673,
+      "error_us": 673,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 50925000,
+      "actual_us": 50925004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 51900000,
+      "actual_us": 51900005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 51925000,
+      "actual_us": 51928025,
+      "error_us": 3025,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 52900000,
+      "actual_us": 52900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 52925000,
+      "actual_us": 52929703,
+      "error_us": 4703,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 53900000,
+      "actual_us": 53900012,
+      "error_us": 12,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 53925000,
+      "actual_us": 53925108,
+      "error_us": 108,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 54900000,
+      "actual_us": 54900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 54925000,
+      "actual_us": 54925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 55900000,
+      "actual_us": 55900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 55925000,
+      "actual_us": 55925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 56900000,
+      "actual_us": 56901098,
+      "error_us": 1098,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 56925000,
+      "actual_us": 56925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 57900000,
+      "actual_us": 57904950,
+      "error_us": 4950,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 57925000,
+      "actual_us": 57925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 58900000,
+      "actual_us": 58900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 58925000,
+      "actual_us": 58925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 59900000,
+      "actual_us": 59900017,
+      "error_us": 17,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 59925000,
+      "actual_us": 59930850,
+      "error_us": 5850,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 60900000,
+      "actual_us": 60900007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 60925000,
+      "actual_us": 60930119,
+      "error_us": 5119,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 61900000,
+      "actual_us": 61900006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 61925000,
+      "actual_us": 61925029,
+      "error_us": 29,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 62900000,
+      "actual_us": 62900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 62925000,
+      "actual_us": 62925004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 63900000,
+      "actual_us": 63900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 63925000,
+      "actual_us": 63925032,
+      "error_us": 32,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 64900000,
+      "actual_us": 64906937,
+      "error_us": 6937,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 64925000,
+      "actual_us": 64925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 65900000,
+      "actual_us": 65902254,
+      "error_us": 2254,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 65925000,
+      "actual_us": 65925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 66900000,
+      "actual_us": 66905322,
+      "error_us": 5322,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 66925000,
+      "actual_us": 66925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 67900000,
+      "actual_us": 67900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 67925000,
+      "actual_us": 67928283,
+      "error_us": 3283,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 68900000,
+      "actual_us": 68900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 68925000,
+      "actual_us": 68925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 69900000,
+      "actual_us": 69900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 69925000,
+      "actual_us": 69925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 70900000,
+      "actual_us": 70900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 70925000,
+      "actual_us": 70925007,
+      "error_us": 7,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 71900000,
+      "actual_us": 71900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 71925000,
+      "actual_us": 71925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 72900000,
+      "actual_us": 72900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 72925000,
+      "actual_us": 72925204,
+      "error_us": 204,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 73900000,
+      "actual_us": 73900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 73925000,
+      "actual_us": 73926160,
+      "error_us": 1160,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 74900000,
+      "actual_us": 74902296,
+      "error_us": 2296,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 74925000,
+      "actual_us": 74925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 75900000,
+      "actual_us": 75900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 75925000,
+      "actual_us": 75926806,
+      "error_us": 1806,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 76900000,
+      "actual_us": 76900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 76925000,
+      "actual_us": 76925765,
+      "error_us": 765,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 77900000,
+      "actual_us": 77900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 77925000,
+      "actual_us": 77925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 78900000,
+      "actual_us": 78900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 78925000,
+      "actual_us": 78925008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 79900000,
+      "actual_us": 79904347,
+      "error_us": 4347,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 79925000,
+      "actual_us": 79925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 80900000,
+      "actual_us": 80900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 80925000,
+      "actual_us": 80925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 81900000,
+      "actual_us": 81900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 81925000,
+      "actual_us": 81925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 82900000,
+      "actual_us": 82900005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 82925000,
+      "actual_us": 82925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 83900000,
+      "actual_us": 83903855,
+      "error_us": 3855,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 83925000,
+      "actual_us": 83925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 84900000,
+      "actual_us": 84906103,
+      "error_us": 6103,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 84925000,
+      "actual_us": 84925004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 85900000,
+      "actual_us": 85900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 85925000,
+      "actual_us": 85925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 86900000,
+      "actual_us": 86900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 86925000,
+      "actual_us": 86925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 87900000,
+      "actual_us": 87900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 87925000,
+      "actual_us": 87927344,
+      "error_us": 2344,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 88900000,
+      "actual_us": 88900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 88925000,
+      "actual_us": 88925617,
+      "error_us": 617,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 89900000,
+      "actual_us": 89905888,
+      "error_us": 5888,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 89925000,
+      "actual_us": 89925004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 90900000,
+      "actual_us": 90900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 90925000,
+      "actual_us": 90925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 91900000,
+      "actual_us": 91900214,
+      "error_us": 214,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 91925000,
+      "actual_us": 91925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 92900000,
+      "actual_us": 92904096,
+      "error_us": 4096,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 92925000,
+      "actual_us": 92925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 93900000,
+      "actual_us": 93900085,
+      "error_us": 85,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 93925000,
+      "actual_us": 93925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 94900000,
+      "actual_us": 94900833,
+      "error_us": 833,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 94925000,
+      "actual_us": 94925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 95900000,
+      "actual_us": 95900005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 95925000,
+      "actual_us": 95925212,
+      "error_us": 212,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 96900000,
+      "actual_us": 96900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 96925000,
+      "actual_us": 96925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 97900000,
+      "actual_us": 97900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 97925000,
+      "actual_us": 97925003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 98900000,
+      "actual_us": 98900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 98925000,
+      "actual_us": 98925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 99900000,
+      "actual_us": 99900068,
+      "error_us": 68,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 99925000,
+      "actual_us": 99925069,
+      "error_us": 69,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 100900000,
+      "actual_us": 100900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 100925000,
+      "actual_us": 100926197,
+      "error_us": 1197,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 101900000,
+      "actual_us": 101900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 101925000,
+      "actual_us": 101925024,
+      "error_us": 24,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 102900000,
+      "actual_us": 102900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 102925000,
+      "actual_us": 102925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 103900000,
+      "actual_us": 103900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 103925000,
+      "actual_us": 103925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 104900000,
+      "actual_us": 104900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 104925000,
+      "actual_us": 104926148,
+      "error_us": 1148,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 105900000,
+      "actual_us": 105900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 105925000,
+      "actual_us": 105929222,
+      "error_us": 4222,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 106900000,
+      "actual_us": 106900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 106925000,
+      "actual_us": 106925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 107900000,
+      "actual_us": 107900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 107925000,
+      "actual_us": 107925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 108900000,
+      "actual_us": 108900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 108925000,
+      "actual_us": 108925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 109900000,
+      "actual_us": 109904466,
+      "error_us": 4466,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 109925000,
+      "actual_us": 109925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 110900000,
+      "actual_us": 110900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 110925000,
+      "actual_us": 110925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 111900000,
+      "actual_us": 111900004,
+      "error_us": 4,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 111925000,
+      "actual_us": 111925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 112900000,
+      "actual_us": 112900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 112925000,
+      "actual_us": 112925006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 113900000,
+      "actual_us": 113900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 113925000,
+      "actual_us": 113925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 114900000,
+      "actual_us": 114900006,
+      "error_us": 6,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 114925000,
+      "actual_us": 114925008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 115900000,
+      "actual_us": 115900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 115925000,
+      "actual_us": 115925001,
+      "error_us": 1,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 116900000,
+      "actual_us": 116900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 116925000,
+      "actual_us": 116925008,
+      "error_us": 8,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 117900000,
+      "actual_us": 117900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 117925000,
+      "actual_us": 117925002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 118900000,
+      "actual_us": 118900003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 118925000,
+      "actual_us": 118925005,
+      "error_us": 5,
+      "code": "K69",
+      "op": "up"
+    },
+    {
+      "planned_us": 119900000,
+      "actual_us": 119900002,
+      "error_us": 2,
+      "code": "K69",
+      "op": "down"
+    },
+    {
+      "planned_us": 119925000,
+      "actual_us": 119925003,
+      "error_us": 3,
+      "code": "K69",
+      "op": "up"
+    }
+  ],
+  "cleanup": [],
+  "metrics": {
+    "p50_us": 4,
+    "p95_us": 4703,
+    "max_us": 7422,
+    "drift_us": -7
+  }
+}

@@ -1,0 +1,804 @@
+[
+  {
+    "schema_version": 1,
+    "id": "jun-example",
+    "name": "裂石·钧 · 示例轴",
+    "template_version": "2026.09-r1",
+    "game_version": "待填写",
+    "created_at": "2026-11-27T00:00:00Z",
+    "updated_at": "2026-11-27T00:00:00Z",
+    "build": {
+      "id": "jun",
+      "name": "裂石·钧",
+      "weapons": [
+        "斩雪刀法",
+        "十方破阵"
+      ],
+      "labels": [
+        {
+          "skill": "白刃杀将",
+          "special": "飞鸿踏雪",
+          "follow": "白刃杀将·斩",
+          "alt_follow": "泉下冻",
+          "charge_light": "冢上霜",
+          "heavy_follow": "拨雪寻春"
+        },
+        {
+          "skill": "燃此魂",
+          "special": "唤千军",
+          "charge": "焚此心",
+          "follow": "荡八荒·极"
+        }
+      ],
+      "sources": [
+        "https://www.yysls.cn/news/official/20250722/37780_1249067.html",
+        "https://www.yysls.cn/news/official/20250813/37780_1253522.html",
+        "https://www.yysls.cn/news/official/20260911/37780_1313677.html"
+      ]
+    },
+    "keymap": {
+      "name": "示例键位",
+      "bindings": {
+        "light": [
+          "M1"
+        ],
+        "heavy": [
+          "M2"
+        ],
+        "charge": [
+          "M2"
+        ],
+        "charge_light": [
+          "M1"
+        ],
+        "skill": [
+          "K81"
+        ],
+        "special": [
+          "K69"
+        ],
+        "follow": [
+          "K81"
+        ],
+        "alt_follow": [
+          "M1"
+        ],
+        "heavy_follow": [
+          "M2"
+        ],
+        "switch": [
+          "K9"
+        ],
+        "dodge": [
+          "K160"
+        ],
+        "parry": [
+          "K82"
+        ],
+        "jump": [
+          "K32"
+        ],
+        "art1": [
+          "K49"
+        ],
+        "art2": [
+          "K50"
+        ],
+        "art3": [
+          "K51"
+        ],
+        "art4": [
+          "K52"
+        ]
+      },
+      "extra": [
+        "K160",
+        "K161",
+        "K162",
+        "K163",
+        "K164",
+        "K165",
+        "M3",
+        "M4",
+        "M5",
+        "WheelUp",
+        "WheelDown",
+        "WheelLeft",
+        "WheelRight"
+      ]
+    },
+    "rotation": {
+      "name": "裂石·钧 · 示例轴",
+      "starting_weapon": 0,
+      "calibration": "待实机标定",
+      "source": "技能搭配参考官网推荐，时间为编辑示例。",
+      "nodes": [
+        {
+          "id": "start",
+          "kind": "start",
+          "label": "开始",
+          "start_us": 0,
+          "duration_us": 0,
+          "next": "fly"
+        },
+        {
+          "id": "fly",
+          "kind": "action",
+          "label": "飞鸿踏雪",
+          "start_us": 240000,
+          "duration_us": 60000,
+          "action": "special",
+          "next": "slash"
+        },
+        {
+          "id": "slash",
+          "kind": "action",
+          "label": "白刃杀将",
+          "start_us": 750000,
+          "duration_us": 65000,
+          "action": "skill",
+          "next": "breath"
+        },
+        {
+          "id": "breath",
+          "kind": "wait",
+          "label": "调整节奏",
+          "start_us": 950000,
+          "duration_us": 350000,
+          "next": "swap"
+        },
+        {
+          "id": "swap",
+          "kind": "action",
+          "label": "切至十方破阵",
+          "start_us": 1390000,
+          "duration_us": 55000,
+          "action": "switch",
+          "next": "charge"
+        },
+        {
+          "id": "charge",
+          "kind": "action",
+          "label": "焚此心",
+          "start_us": 1700000,
+          "duration_us": 950000,
+          "action": "charge",
+          "animation_us": 1200000,
+          "next": "repeat"
+        },
+        {
+          "id": "repeat",
+          "kind": "loop",
+          "label": "轻击片段",
+          "start_us": 2920000,
+          "duration_us": 720000,
+          "count": 3,
+          "gap_us": 240000,
+          "body": [
+            {
+              "id": "repeat-light",
+              "kind": "action",
+              "label": "轻击",
+              "start_us": 0,
+              "duration_us": 80000,
+              "action": "light",
+              "next": null
+            }
+          ],
+          "next": "end"
+        },
+        {
+          "id": "end",
+          "kind": "end",
+          "label": "结束",
+          "start_us": 4000000,
+          "duration_us": 0,
+          "next": null
+        }
+      ],
+      "layout": {
+        "positions": {
+          "start": {
+            "x": 0,
+            "y": 68
+          },
+          "fly": {
+            "x": 197,
+            "y": 68
+          },
+          "slash": {
+            "x": 394,
+            "y": 68
+          },
+          "breath": {
+            "x": 591,
+            "y": 68
+          },
+          "swap": {
+            "x": 591,
+            "y": 232
+          },
+          "charge": {
+            "x": 394,
+            "y": 232
+          },
+          "repeat": {
+            "x": 197,
+            "y": 232
+          },
+          "end": {
+            "x": 0,
+            "y": 232
+          }
+        },
+        "viewport": null
+      }
+    }
+  },
+  {
+    "schema_version": 1,
+    "id": "hong-example",
+    "name": "鸣金·虹 · 示例轴",
+    "template_version": "2026.09-r1",
+    "game_version": "待填写",
+    "created_at": "2026-11-27T00:00:00Z",
+    "updated_at": "2026-11-27T00:00:00Z",
+    "build": {
+      "id": "hong",
+      "name": "鸣金·虹",
+      "weapons": [
+        "无名剑法",
+        "无名枪法"
+      ],
+      "labels": [
+        {
+          "special": "退亦有方",
+          "charge": "无以为家"
+        },
+        {
+          "special": "万军破"
+        }
+      ],
+      "sources": [
+        "https://www.yysls.cn/news/official/20260612/37780_1304101.html",
+        "https://www.yysls.cn/news/official/20260911/37780_1313677.html"
+      ]
+    },
+    "keymap": {
+      "name": "示例键位",
+      "bindings": {
+        "light": [
+          "M1"
+        ],
+        "heavy": [
+          "M2"
+        ],
+        "charge": [
+          "M2"
+        ],
+        "charge_light": [
+          "M1"
+        ],
+        "skill": [
+          "K81"
+        ],
+        "special": [
+          "K69"
+        ],
+        "follow": [
+          "K81"
+        ],
+        "alt_follow": [
+          "M1"
+        ],
+        "heavy_follow": [
+          "M2"
+        ],
+        "switch": [
+          "K9"
+        ],
+        "dodge": [
+          "K160"
+        ],
+        "parry": [
+          "K82"
+        ],
+        "jump": [
+          "K32"
+        ],
+        "art1": [
+          "K49"
+        ],
+        "art2": [
+          "K50"
+        ],
+        "art3": [
+          "K51"
+        ],
+        "art4": [
+          "K52"
+        ]
+      },
+      "extra": [
+        "K160",
+        "K161",
+        "K162",
+        "K163",
+        "K164",
+        "K165",
+        "M3",
+        "M4",
+        "M5",
+        "WheelUp",
+        "WheelDown",
+        "WheelLeft",
+        "WheelRight"
+      ]
+    },
+    "rotation": {
+      "name": "鸣金·虹 · 示例轴",
+      "starting_weapon": 0,
+      "calibration": "待实机标定",
+      "source": "技能名称参考官网资料，时间为编辑示例。",
+      "nodes": [
+        {
+          "id": "start",
+          "kind": "start",
+          "label": "开始",
+          "start_us": 0,
+          "duration_us": 0,
+          "next": "first"
+        },
+        {
+          "id": "first",
+          "kind": "action",
+          "label": "退亦有方",
+          "start_us": 300000,
+          "duration_us": 60000,
+          "action": "special",
+          "next": "wait"
+        },
+        {
+          "id": "wait",
+          "kind": "wait",
+          "label": "等待",
+          "start_us": 500000,
+          "duration_us": 500000,
+          "next": "swap"
+        },
+        {
+          "id": "swap",
+          "kind": "action",
+          "label": "切换武器",
+          "start_us": 1100000,
+          "duration_us": 60000,
+          "action": "switch",
+          "next": "second"
+        },
+        {
+          "id": "second",
+          "kind": "action",
+          "label": "万军破",
+          "start_us": 1400000,
+          "duration_us": 65000,
+          "action": "special",
+          "next": "end"
+        },
+        {
+          "id": "end",
+          "kind": "end",
+          "label": "结束",
+          "start_us": 2200000,
+          "duration_us": 0,
+          "next": null
+        }
+      ],
+      "layout": {
+        "positions": {
+          "start": {
+            "x": 0,
+            "y": 68
+          },
+          "first": {
+            "x": 197,
+            "y": 68
+          },
+          "wait": {
+            "x": 394,
+            "y": 68
+          },
+          "swap": {
+            "x": 591,
+            "y": 68
+          },
+          "second": {
+            "x": 591,
+            "y": 232
+          },
+          "end": {
+            "x": 394,
+            "y": 232
+          }
+        },
+        "viewport": null
+      }
+    }
+  },
+  {
+    "schema_version": 1,
+    "id": "ying-example",
+    "name": "鸣金·影 · 示例轴",
+    "template_version": "2026.09-r1",
+    "game_version": "待填写",
+    "created_at": "2026-11-27T00:00:00Z",
+    "updated_at": "2026-11-27T00:00:00Z",
+    "build": {
+      "id": "ying",
+      "name": "鸣金·影",
+      "weapons": [
+        "积矩九剑",
+        "九曲惊神枪"
+      ],
+      "labels": [
+        {
+          "special": "次三衡径数",
+          "follow": "纵横剑"
+        },
+        {}
+      ],
+      "sources": [
+        "https://www.yysls.cn/news/official/20260612/37780_1304101.html",
+        "https://www.yysls.cn/news/official/20260911/37780_1313677.html"
+      ]
+    },
+    "keymap": {
+      "name": "示例键位",
+      "bindings": {
+        "light": [
+          "M1"
+        ],
+        "heavy": [
+          "M2"
+        ],
+        "charge": [
+          "M2"
+        ],
+        "charge_light": [
+          "M1"
+        ],
+        "skill": [
+          "K81"
+        ],
+        "special": [
+          "K69"
+        ],
+        "follow": [
+          "K81"
+        ],
+        "alt_follow": [
+          "M1"
+        ],
+        "heavy_follow": [
+          "M2"
+        ],
+        "switch": [
+          "K9"
+        ],
+        "dodge": [
+          "K160"
+        ],
+        "parry": [
+          "K82"
+        ],
+        "jump": [
+          "K32"
+        ],
+        "art1": [
+          "K49"
+        ],
+        "art2": [
+          "K50"
+        ],
+        "art3": [
+          "K51"
+        ],
+        "art4": [
+          "K52"
+        ]
+      },
+      "extra": [
+        "K160",
+        "K161",
+        "K162",
+        "K163",
+        "K164",
+        "K165",
+        "M3",
+        "M4",
+        "M5",
+        "WheelUp",
+        "WheelDown",
+        "WheelLeft",
+        "WheelRight"
+      ]
+    },
+    "rotation": {
+      "name": "鸣金·影 · 示例轴",
+      "starting_weapon": 0,
+      "calibration": "待实机标定",
+      "source": "技能名称参考官网资料，时间为编辑示例。",
+      "nodes": [
+        {
+          "id": "start",
+          "kind": "start",
+          "label": "开始",
+          "start_us": 0,
+          "duration_us": 0,
+          "next": "first"
+        },
+        {
+          "id": "first",
+          "kind": "action",
+          "label": "次三衡径数",
+          "start_us": 300000,
+          "duration_us": 60000,
+          "action": "special",
+          "next": "wait"
+        },
+        {
+          "id": "wait",
+          "kind": "wait",
+          "label": "等待",
+          "start_us": 500000,
+          "duration_us": 500000,
+          "next": "swap"
+        },
+        {
+          "id": "swap",
+          "kind": "action",
+          "label": "切换武器",
+          "start_us": 1100000,
+          "duration_us": 60000,
+          "action": "switch",
+          "next": "second"
+        },
+        {
+          "id": "second",
+          "kind": "action",
+          "label": "武学技",
+          "start_us": 1400000,
+          "duration_us": 65000,
+          "action": "skill",
+          "next": "end"
+        },
+        {
+          "id": "end",
+          "kind": "end",
+          "label": "结束",
+          "start_us": 2200000,
+          "duration_us": 0,
+          "next": null
+        }
+      ],
+      "layout": {
+        "positions": {
+          "start": {
+            "x": 0,
+            "y": 68
+          },
+          "first": {
+            "x": 197,
+            "y": 68
+          },
+          "wait": {
+            "x": 394,
+            "y": 68
+          },
+          "swap": {
+            "x": 591,
+            "y": 68
+          },
+          "second": {
+            "x": 591,
+            "y": 232
+          },
+          "end": {
+            "x": 394,
+            "y": 232
+          }
+        },
+        "viewport": null
+      }
+    }
+  },
+  {
+    "schema_version": 1,
+    "id": "feng-example",
+    "name": "破竹·风 · 示例轴",
+    "template_version": "2026.09-r1",
+    "game_version": "待填写",
+    "created_at": "2026-11-27T00:00:00Z",
+    "updated_at": "2026-11-27T00:00:00Z",
+    "build": {
+      "id": "feng",
+      "name": "破竹·风",
+      "weapons": [
+        "泥犁三垢",
+        "粟子游尘"
+      ],
+      "labels": [
+        {
+          "skill": "痴障",
+          "special": "贪祸"
+        },
+        {
+          "skill": "牵绳引刃"
+        }
+      ],
+      "sources": [
+        "https://www.yysls.cn/news/official/20260612/37780_1304101.html",
+        "https://www.yysls.cn/news/official/20260911/37780_1313677.html",
+        "https://www.yysls.cn/news/official/20241222/37780_1201655.html"
+      ]
+    },
+    "keymap": {
+      "name": "示例键位",
+      "bindings": {
+        "light": [
+          "M1"
+        ],
+        "heavy": [
+          "M2"
+        ],
+        "charge": [
+          "M2"
+        ],
+        "charge_light": [
+          "M1"
+        ],
+        "skill": [
+          "K81"
+        ],
+        "special": [
+          "K69"
+        ],
+        "follow": [
+          "K81"
+        ],
+        "alt_follow": [
+          "M1"
+        ],
+        "heavy_follow": [
+          "M2"
+        ],
+        "switch": [
+          "K9"
+        ],
+        "dodge": [
+          "K160"
+        ],
+        "parry": [
+          "K82"
+        ],
+        "jump": [
+          "K32"
+        ],
+        "art1": [
+          "K49"
+        ],
+        "art2": [
+          "K50"
+        ],
+        "art3": [
+          "K51"
+        ],
+        "art4": [
+          "K52"
+        ]
+      },
+      "extra": [
+        "K160",
+        "K161",
+        "K162",
+        "K163",
+        "K164",
+        "K165",
+        "M3",
+        "M4",
+        "M5",
+        "WheelUp",
+        "WheelDown",
+        "WheelLeft",
+        "WheelRight"
+      ]
+    },
+    "rotation": {
+      "name": "破竹·风 · 示例轴",
+      "starting_weapon": 0,
+      "calibration": "待实机标定",
+      "source": "技能名称参考官网资料，时间为编辑示例。",
+      "nodes": [
+        {
+          "id": "start",
+          "kind": "start",
+          "label": "开始",
+          "start_us": 0,
+          "duration_us": 0,
+          "next": "first"
+        },
+        {
+          "id": "first",
+          "kind": "action",
+          "label": "贪祸",
+          "start_us": 300000,
+          "duration_us": 60000,
+          "action": "special",
+          "next": "wait"
+        },
+        {
+          "id": "wait",
+          "kind": "wait",
+          "label": "等待",
+          "start_us": 500000,
+          "duration_us": 500000,
+          "next": "swap"
+        },
+        {
+          "id": "swap",
+          "kind": "action",
+          "label": "切换武器",
+          "start_us": 1100000,
+          "duration_us": 60000,
+          "action": "switch",
+          "next": "second"
+        },
+        {
+          "id": "second",
+          "kind": "action",
+          "label": "牵绳引刃",
+          "start_us": 1400000,
+          "duration_us": 65000,
+          "action": "skill",
+          "next": "end"
+        },
+        {
+          "id": "end",
+          "kind": "end",
+          "label": "结束",
+          "start_us": 2200000,
+          "duration_us": 0,
+          "next": null
+        }
+      ],
+      "layout": {
+        "positions": {
+          "start": {
+            "x": 0,
+            "y": 68
+          },
+          "first": {
+            "x": 197,
+            "y": 68
+          },
+          "wait": {
+            "x": 394,
+            "y": 68
+          },
+          "swap": {
+            "x": 591,
+            "y": 68
+          },
+          "second": {
+            "x": 591,
+            "y": 232
+          },
+          "end": {
+            "x": 394,
+            "y": 232
+          }
+        },
+        "viewport": null
+      }
+    }
+  }
+]

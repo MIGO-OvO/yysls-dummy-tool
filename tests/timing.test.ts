@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { arrange, editTime, endAt, gapAfter, insert, link, setAtoms, setLoop, step, withNodes } from '../src/timing'
+import presets from '../templates/presets.json'
+import type { Project } from '../src/types'
+
+const steps = () => link([step('start','开始'), step('action','A',1_000_000,650_000), step('action','B',1_770_000,60_000), step('end','结束',2_000_000)])
+test('650 / 700 / 120 ms with both editing modes', () => {
+  const base = steps()
+  assert.equal(gapAfter(base,1),120_000)
+  const push = editTime(base,1,'duration',700_000,'push')
+  assert.deepEqual([endAt(push[1]),push[2].start_us,gapAfter(push,1)],[1_700_000,1_820_000,120_000])
+  const locked = editTime(base,1,'duration',700_000,'lock')
+  assert.deepEqual([endAt(locked[1]),locked[2].start_us,gapAfter(locked,1)],[1_700_000,1_770_000,70_000])
+  const overlap = editTime(locked,1,'release',1_800_125,'lock')
+  assert.equal(gapAfter(overlap,1),-30_125)
+})
+test('gap ignores wait nodes and allows intentional overlap', () => {
+  const base = steps()
+  const nodes = link([...base.slice(0,2),step('wait','等待',1_660_000,1_000),...base.slice(2)])
+  assert.equal(gapAfter(nodes,1),120_000)
+  const edited = editTime(nodes,1,'gap',20_000,'lock')
+  assert.equal(edited[1].duration_us,750_000)
+  assert.equal(edited[3].start_us,1_770_000)
+})
+test('layout coordinates do not affect stored times, actions, or links', () => {
+  const p: Project = JSON.parse(JSON.stringify(presets[0]))
+  const original = structuredClone(p.rotation.nodes)
+  p.rotation.layout = { positions: arrange(original),viewport:{ x:240,y:-90,zoom:0.73 } }
+  assert.deepEqual(withNodes(p,p.rotation.nodes,true).rotation.nodes,original)
+})
+test('combination offsets and loop span remain in integral microseconds', () => {
+  let nodes = steps()
+  nodes = setAtoms(nodes,1,[{ at_us:1000,order:6,op:'down',code:'K162' },
+    { at_us:651000,order:8,op:'up',code:'K162' }],'push')
+  assert.equal(nodes[1].start_us,1_001_000)
+  assert.deepEqual(nodes[1].atoms?.map(e => e.at_us),[0,650000])
+  const body = [step('wait','节拍',0,80_000)]
+  const loop = { ...step('loop','循环',0,240_000),count:3,gap_us:0,body }
+  nodes = insert(nodes,nodes[2].id,[loop])
+  nodes = setLoop(nodes,3,body,3,25_000,'push')
+  assert.equal(nodes[3].duration_us,290_000)
+  assert.throws(() => setLoop(nodes,3,body,257,0,'push'))
+})

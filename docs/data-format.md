@@ -1,0 +1,31 @@
+# 数据格式
+
+JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软件创建的 ID 为 UUID。时间戳是带时区的 RFC 3339 字符串，事件时刻为自整轮起点起算的整数微秒，界面和 CSV 按字段标题显示毫秒或微秒。
+
+| 实体 | 保存内容 |
+|---|---|
+| Keymap | 名称、语义动作到有序物理键位组合的映射、额外录制键位 |
+| BuildPreset | 流派 ID、名称、两套武学、两组动作名和资料 URL |
+| Project / Rotation | 游戏和模板版本、创建和修改时间、键位、流派、起始武器槽位、校准状态、有序节点与独立布局 |
+| RecordingSession | 原始项目快照、窗口、环境、结束原因、录制时长、原始事件、截断键码 |
+| Task | 固定的 A/B 变体、每组次数、轮间等待和共同的测试协议 |
+| TestRun | 配置与轴的完整快照、实际执行计划、发送日志、调度误差、可修改的结算记录 |
+| Screenshot | 原图 PNG、像素尺寸、DPI、来源、导入时间 |
+
+## 轴 JSON
+
+模板示例见 [presets.json](../templates/presets.json)。完整轴文件是一个 Project。键位和流派也可单独导入导出，独立文件以 `schema_version`、`kind`、`value` 和版本及日期字段包装，`kind` 为 `keymap` 或 `build`。
+
+- `rotation.nodes` 按执行顺序排列。每项的 `next` 指向数组中的下一项，结束节点的 `next` 为空。节点类型为 `start`、`action`、`wait`、`combo`、`loop` 或 `end`。
+- `start_us` 是开始时刻，`duration_us` 为持续时间，`animation_us` 是独立的占用标注。循环的 `body` 使用相对片段起点的时刻，`count` 为 1–256，`gap_us` 是每两次片段之间的空隙。
+- `rotation.layout.positions` 和 `viewport` 保存坐标与视口缩放。编译读取有序节点和微秒时刻。
+- 动作使用 `action` 查找当前 Keymap。组合输入节点直接保存 `atoms`。原子事件可同时存在 `down`、`up`、`wheel`、`move`，按时刻及 `order` 排序。有效轴要求按键配对。触发相邻循环的边界事件时，上一段松开先于下一段首次按下。
+- 物理键 `K69` 等记录 Win32 虚拟键码，`K160`、`K162` 等区分左右修饰键。鼠标键用 `M1` 至 `M5`，滚轮用 `WheelUp`、`WheelDown`、`WheelLeft`、`WheelRight`，`value` 保存带方向的滚动量。相对位移用 `Move` 和整数 `dx`、`dy`。
+
+## 录制和结算
+
+[录制样例](../examples/recording-sample.json) 包含蓄力、重复按下、组合键、切武器、快速连点、长等待、滚轮、位移和末尾截断。原始事件按采集顺位保存。生成轴时消除重复按下，在裁剪边界和截断处用 `repaired` 标记补齐事件。预览中可给录制改名，改名写入独立元数据。
+
+SQLite 中 `entries` 使用 `(kind, id)` 为主键保存结构化 JSON，`screenshots` 保存 PNG 和元数据。轮次保存的 `snapshot`、`protocol`、`plan` 和 `report` 固定于当轮执行，结算字段可复核后更新。`ocr` 保留识别语言、区域、原文字串和解析值。人工确认值单独保存。手动排除的轮次允许保留空的伤害与时长字段。
+
+调度的 P50、P95 和最大偏差按发送误差的绝对值统计，百分位采用 nearest rank。长轴漂移为最后一个有效事件的有符号误差减去第一个事件的误差。报告记录 `SendInput` 的调用结果，游戏内技能效果由观察记录或录像单独核对。
