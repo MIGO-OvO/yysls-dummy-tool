@@ -1,6 +1,6 @@
 use crate::{model::*, native::Target};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Raw {
     #[serde(flatten)]
@@ -50,18 +50,24 @@ pub fn mark_raw(atoms: Vec<Atom>) -> (Vec<Raw>, Vec<String>) {
         .collect();
     (raw, held.into_iter().collect())
 }
-fn infer<'a>(
-    map: &'a Keymap,
-    code: &str,
-    active: &HashMap<String, usize>,
-) -> Option<(&'a str, usize)> {
+fn infer<'a>(map: &'a Keymap, code: &str, held: &HashSet<&str>) -> Option<(&'a str, usize)> {
     let mut candidate = None;
     let mut length = 0;
     for (action, chord) in &map.bindings {
         let Some((last, prefix)) = chord.split_last() else {
             continue;
         };
-        if last != code || !prefix.iter().all(|k| active.contains_key(k)) {
+        let base = match action.as_str() {
+            "charge" | "heavy_follow" => "heavy",
+            "charge_light" | "alt_follow" => "light",
+            "follow" => "skill",
+            "switch_scroll" => "switch",
+            _ => "",
+        };
+        if last != code
+            || !prefix.iter().all(|k| held.contains(k.as_str()))
+            || map.bindings.get(base) == Some(chord)
+        {
             continue;
         }
         if chord.len() > length {
@@ -76,14 +82,24 @@ fn infer<'a>(
 fn role(action: &str) -> &str {
     match action {
         "light" => "轻击",
-        "heavy" => "重击",
+        "heavy" => "重击 / 蓄力",
         "charge" => "重击蓄力",
         "charge_light" => "轻击蓄力",
-        "switch" => "切换武器",
+        "switch" => "易武技",
+        "switch_scroll" => "滚轮切换",
+        "bow" => "切换弓箭",
         "skill" => "武学技",
         "special" => "特殊技",
-        "dodge" => "闪避",
-        "parry" => "卸势",
+        "dodge" => "闪避 / 疾跑",
+        "parry" | "parry_chord" => "卸势",
+        "guard" => "防御",
+        "move_forward" => "向前移动",
+        "move_back" => "向后移动",
+        "move_left" => "向左移动",
+        "move_right" => "向右移动",
+        "crouch" => "下蹲",
+        "stroll" => "漫步 / 收起武器",
+        "lock_target" => "锁敌",
         "jump" => "跳跃",
         "art1" => "奇术 1",
         "art2" => "奇术 2",
@@ -92,43 +108,115 @@ fn role(action: &str) -> &str {
         _ => action,
     }
 }
+#[derive(Clone, Copy, Serialize)]
+pub struct WeaponTrace {
+    pub before: usize,
+    pub after: usize,
+    pub switches: u64,
+}
+struct Context<'a> {
+    weapon: WeaponTrace,
+    binding: Option<(&'a str, usize)>,
+}
+fn contexts<'a>(s: &'a RecordingSession, keymap: &'a Keymap) -> impl Iterator<Item = Context<'a>> {
+    let mut weapon = s.project.rotation.starting_weapon;
+    let mut held = HashSet::new();
+    let mut partial_scroll = 0;
+    s.raw.iter().map(move |raw| {
+        let input = &raw.input;
+        let before = weapon;
+        let binding = if !raw.repeat && matches!(input.op, Op::Down | Op::Wheel) {
+            infer(keymap, &input.code, &held)
+        } else {
+            None
+        };
+        let mut switches = 0;
+        if binding.is_some_and(|(action, _)| matches!(action, "switch" | "switch_scroll")) {
+            if input.op == Op::Wheel {
+                let scroll = partial_scroll + u64::from(input.value.unsigned_abs());
+                switches = scroll / 120;
+                partial_scroll = scroll % 120;
+            } else {
+                switches = 1;
+            }
+            weapon ^= (switches % 2) as usize;
+        }
+        match input.op {
+            Op::Down => {
+                held.insert(input.code.as_str());
+            }
+            Op::Up => {
+                held.remove(input.code.as_str());
+            }
+            _ => (),
+        }
+        Context {
+            weapon: WeaponTrace {
+                before,
+                after: weapon,
+                switches,
+            },
+            binding,
+        }
+    })
+}
+
+pub fn weapon_trace(s: &RecordingSession, limit: usize) -> Vec<WeaponTrace> {
+    let mut keymap = s.project.keymap.clone();
+    keymap.fill_recording_bindings();
+    contexts(s, &keymap)
+        .take(limit)
+        .map(|context| context.weapon)
+        .collect()
+}
+
 pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     if from < 0 || to < from || to > s.duration_us || to > MAX_US {
         return Err("裁剪范围超出录制时长".into());
     }
     let mut nodes = vec![];
     let mut active: HashMap<String, usize> = HashMap::new();
-    let mut weapon = s.project.rotation.starting_weapon;
+    let mut starting_weapon = s.project.rotation.starting_weapon;
     let mut last_order = 0;
-    for r in &s.raw {
+    let mut keymap = s.project.keymap.clone();
+    keymap.fill_recording_bindings();
+    for (r, context) in s.raw.iter().zip(contexts(s, &keymap)) {
         let a = &r.input;
         if a.at_us > to {
             break;
+        }
+        let weapon = context.weapon;
+        if a.at_us < from {
+            starting_weapon = weapon.after;
         }
         if r.repeat {
             continue;
         }
         last_order = last_order.max(a.order);
         let time = (a.at_us - from).max(0);
-        let candidate = if matches!(a.op, Op::Down | Op::Wheel) {
-            infer(&s.project.keymap, &a.code, &active)
-        } else {
-            None
-        };
-        let semantic = candidate
+        let semantic = context
+            .binding
             .filter(|(action, _)| !matches!(*action, "follow" | "alt_follow" | "heavy_follow"));
         let label = semantic.map(|(action, _)| {
-            s.project.build.labels[weapon]
+            if weapon.switches > 0 {
+                let name = if a.op == Op::Wheel {
+                    "滚轮切换"
+                } else {
+                    role(action)
+                };
+                return format!("{} → {}", name, s.project.build.weapons[weapon.after]);
+            }
+            s.project.build.labels[weapon.before]
                 .get(action)
                 .filter(|name| !name.is_empty())
                 .cloned()
                 .unwrap_or_else(|| role(action).into())
         });
-        if candidate.is_some_and(|(action, _)| action == "switch") {
-            weapon = 1 - weapon;
-        }
         match a.op {
             Op::Down => {
+                if a.at_us < from && weapon.switches > 0 {
+                    continue;
+                }
                 let mut node = Step::new(
                     Kind::Combo,
                     label.unwrap_or_else(|| format!("输入 {}", a.code)),
@@ -138,6 +226,14 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
                 if let Some((action, 1)) = semantic {
                     node.kind = Kind::Action;
                     node.action = action.into();
+                }
+                if semantic.is_some_and(|(action, _)| {
+                    matches!(
+                        action,
+                        "light" | "heavy" | "charge" | "charge_light" | "skill" | "special"
+                    )
+                }) {
+                    node.weapon = Some(weapon.before);
                 }
                 node.down_order = a.order;
                 let mut first = a.clone();
@@ -165,6 +261,20 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
                 if a.at_us < from {
                     continue;
                 }
+                let mut atom = a.clone();
+                atom.at_us = 0;
+                if a.op == Op::Move {
+                    if let Some(last) = nodes.last_mut().filter(|last| {
+                        last.atoms.first().is_some_and(|first| first.op == Op::Move)
+                            && last.atoms.len() < 128
+                            && time - last.start_us - last.duration_us <= 80_000
+                    }) {
+                        last.duration_us = time - last.start_us;
+                        atom.at_us = last.duration_us;
+                        last.atoms.push(atom);
+                        continue;
+                    }
+                }
                 let mut n = Step::new(
                     Kind::Combo,
                     label.unwrap_or_else(|| {
@@ -178,8 +288,6 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
                     time,
                     0,
                 );
-                let mut atom = a.clone();
-                atom.at_us = 0;
                 n.atoms.push(atom);
                 nodes.push(n);
             }
@@ -212,11 +320,13 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     nodes.push(Step::new(Kind::End, "结束", to - from, 0));
     link(&mut nodes);
     let mut p = s.project.clone();
+    p.keymap = keymap;
     p.id = id();
     p.name = format!("{} · 录制轴", s.name);
     p.created_at = now();
     p.updated_at = p.created_at.clone();
     p.rotation.name = p.name.clone();
+    p.rotation.starting_weapon = starting_weapon;
     p.rotation.nodes = nodes;
     p.rotation.layout = Layout::default();
     p.rotation.source = format!("录制 {}，范围 {}–{} µs", s.id, from, to);

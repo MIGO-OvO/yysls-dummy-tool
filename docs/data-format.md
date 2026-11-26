@@ -16,15 +16,17 @@ JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软�
 
 模板示例见 [presets.json](../templates/presets.json)。完整轴文件是一个 Project。键位和流派也可单独导入导出，独立文件以 `schema_version`、`kind`、`value` 和版本及日期字段包装，`kind` 为 `keymap` 或 `build`。
 
-- `rotation.nodes` 按执行顺序排列。每项的 `next` 指向数组中的下一项，结束节点的 `next` 为空。节点类型为 `start`、`action`、`wait`、`combo`、`loop` 或 `end`。
+- `rotation.nodes` 按执行顺序排列。每项的 `next` 指向数组中的下一项，空值代表断开的草稿连线。结束节点的 `next` 始终为空。只有首尾相连的轴可安排执行。节点类型为 `start`、`action`、`wait`、`combo`、`loop` 或 `end`。
 - `start_us` 是开始时刻，`duration_us` 为持续时间，`animation_us` 是独立的占用标注。循环的 `body` 使用相对片段起点的时刻，`count` 为 1–256，`gap_us` 是每两次片段之间的空隙。
-- `rotation.layout.positions` 和 `viewport` 保存坐标与视口缩放。编译读取有序节点和微秒时刻。
+- `rotation.layout.positions` 和 `viewport` 保存坐标与视口缩放。自动排版只编辑布局。编译读取有序节点和微秒时刻。
 - 动作使用 `action` 查找当前 Keymap。组合输入节点直接保存 `atoms`。原子事件可同时存在 `down`、`up`、`wheel`、`move`，按时刻及 `order` 排序。有效轴要求按键配对。触发相邻循环的边界事件时，上一段松开先于下一段首次按下。
 - 物理键 `K69` 等记录 Win32 虚拟键码，`K160`、`K162` 等区分左右修饰键。鼠标键用 `M1` 至 `M5`，滚轮用 `WheelUp`、`WheelDown`、`WheelLeft`、`WheelRight`，`value` 保存带方向的滚动量。相对位移用 `Move` 和整数 `dx`、`dy`。
 
 ## 录制和结算
 
 [录制样例](../examples/recording-sample.json) 包含蓄力、重复按下、组合键、切武器、快速连点、长等待、滚轮、位移和末尾截断。原始事件按采集顺位保存。生成轴时消除重复按下，在裁剪边界和截断处用 `repaired` 标记补齐事件。预览中可给录制改名，改名写入独立元数据。
+
+录制快照用 `project.rotation.starting_weapon` 保存本次起手武学的零基槽位。`switch` 和 `switch_scroll` 分别是易武技与滚轮换武。`rotation.nodes[].weapon` 可保存动作录制时归属的双武学槽位，供显示使用。裁剪后生成的轴继承裁剪边界前的武学。方向移动绑定使用 `move_forward`、`move_left`、`move_back` 和 `move_right`。相邻的相对鼠标位移可归入同一组合节点，各事件的微秒时刻与顺位仍保留。
 
 SQLite 中 `entries` 使用 `(kind, id)` 为主键保存结构化 JSON，`screenshots` 保存 PNG 和元数据。轮次保存的 `snapshot`、`protocol`、`plan` 和 `report` 固定于当轮执行，结算字段可复核后更新。`ocr` 保留识别语言、区域、原文字串和解析值。人工确认值单独保存。手动排除的轮次允许保留空的伤害与时长字段。
 

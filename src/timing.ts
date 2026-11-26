@@ -1,4 +1,4 @@
-import type { Atom, Kind, Point, Project, Step } from './types'
+import type { Atom, Keymap, Kind, Point, Project, Step } from './types'
 
 export const maximumUs = 3_600_000_000
 export const ms = (value: number) => value / 1000
@@ -52,27 +52,61 @@ function valid(nodes: Step[]) {
     throw Error('时间须按节点顺序排列，并在 0–3600 秒内')
   }
   if (nodes.some(n => endAt(n) > nodes.at(-1)!.start_us)) throw Error('请先延长结束时刻')
-  return link(nodes)
+  return nodes
 }
-export function replaceStep(nodes: Step[], i: number, next: Step, mode: Mode) {
+function replace(nodes: Step[], i: number, next: Step, mode: Mode) {
   const original = nodes[i]
   const delta = endAt(next) - endAt(original)
-  return valid(nodes.map((n, index) => index === i ? next : (mode === 'push' && index > i ? { ...n, start_us: n.start_us + delta } : n)))
+  return nodes.map((n, index) => index === i ? next : (mode === 'push' && index > i ? { ...n, start_us: n.start_us + delta } : n))
 }
-export function editTime(nodes: Step[], i: number, field: Field, amount: number, mode: Mode) {
+export function replaceStep(nodes: Step[], i: number, next: Step, mode: Mode) {
+  return valid(replace(nodes, i, next, mode))
+}
+function adjustTime(nodes: Step[], i: number, field: Field, amount: number, mode: Mode) {
   const node = nodes[i]
   if ((node.kind === 'start' && field !== 'gap') || !Number.isSafeInteger(amount) || Math.abs(amount) > maximumUs) {
     throw Error('请输入有效的毫秒数')
   }
   if (field === 'gap') {
     const delta = amount - gapAfter(nodes, i)
-    if (mode === 'lock') return replaceStep(nodes, i, resize(node, node.duration_us - delta), mode)
-    return valid(nodes.map((n, index) => index > i ? { ...n, start_us: n.start_us + delta } : n))
+    if (mode === 'lock') return replace(nodes, i, resize(node, node.duration_us - delta), mode)
+    return nodes.map((n, index) => index > i ? { ...n, start_us: n.start_us + delta } : n)
   }
   const updated = field === 'start' ? { ...node, start_us: amount }
     : field === 'animation' ? { ...node, animation_us: Math.max(0, amount) }
     : resize(node, field === 'release' ? amount - node.start_us : amount)
-  return replaceStep(nodes, i, updated, mode)
+  return replace(nodes, i, updated, mode)
+}
+export function editTime(nodes: Step[], i: number, field: Field, amount: number, mode: Mode) {
+  return valid(adjustTime(nodes, i, field, amount, mode))
+}
+export type TimingBatch = Partial<Record<'duration' | 'gap' | 'animation', number>>
+export function canBatch(n: Step, field: keyof TimingBatch, mode: Mode, keymap: Keymap) {
+  const held = n.kind === 'action'
+    ? keymap.bindings[n.action ?? '']?.some(key => !key.startsWith('Wheel'))
+    : n.kind === 'combo' && n.atoms?.some(atom => atom.op === 'up')
+  if (field === 'animation') return n.kind === 'action' || n.kind === 'combo'
+  if (field === 'gap' && mode === 'push') return n.kind !== 'start' && n.kind !== 'end'
+  return n.kind === 'wait' || Boolean(held)
+}
+export function editBatch(nodes: Step[], ids: string[], changes: TimingBatch, mode: Mode, keymap: Keymap) {
+  if (mode === 'lock' && changes.duration != null && changes.gap != null) {
+    throw Error('锁定后续时刻时，间隔会反推时长。请分开设置。')
+  }
+  const selected = new Set(ids)
+  const fields = (['duration', 'gap', 'animation'] as const).filter(field => changes[field] != null)
+  let next = nodes
+  let edited = false
+  for (const [i, node] of nodes.entries()) {
+    if (!selected.has(node.id)) continue
+    for (const field of fields) {
+      if (!canBatch(node, field, mode, keymap)) continue
+      next = adjustTime(next, i, field, changes[field]!, mode)
+      edited = true
+    }
+  }
+  if (!edited) throw Error('请选择可编辑的节点并输入时间')
+  return valid(next)
 }
 export function setAtoms(nodes: Step[], i: number, atoms: Atom[], mode: Mode) {
   if (!atoms.length) throw Error('组合输入至少需要一个事件')
@@ -104,9 +138,26 @@ export function insert(nodes: Step[], selected: string | undefined, fragment: St
   const i = Math.min(Math.max(0, nodes.findIndex(n => n.id === selected)), nodes.length - 2)
   const start = Math.max(nodes[i].start_us, endAt(nodes[i])) + (i === 0 ? 0 : 100_000)
   const origin = fragment[0].start_us
-  const added = fragment.map(n => ({ ...n, start_us: start + n.start_us - origin }))
+  const added = link(fragment.map(n => ({ ...n, start_us: start + n.start_us - origin })))
+  added.at(-1)!.next = nodes[i].next
   const shift = Math.max(0, ...added.map(endAt).map(t => t + 100_000 - nodes[i + 1].start_us))
-  return valid([...nodes.slice(0, i + 1), ...added, ...nodes.slice(i + 1).map(n => ({ ...n, start_us: n.start_us + shift }))])
+  return valid([...nodes.slice(0, i), { ...nodes[i], next: added[0].id }, ...added,
+    ...nodes.slice(i + 1).map(n => ({ ...n, start_us: n.start_us + shift }))])
+}
+export function removeNodes(nodes: Step[], ids: string[]) {
+  const picked = new Set(ids)
+  const absent = new Set(nodes.filter(n => picked.has(n.id) && n.kind !== 'start' && n.kind !== 'end').map(n => n.id))
+  const kept = nodes.filter(n => !absent.has(n.id))
+  const byId = new Map(nodes.map(n => [n.id, n]))
+  return kept.map(n => {
+    let next = n.next
+    while (next && absent.has(next)) next = byId.get(next)?.next
+    return next === n.next ? n : { ...n, next: next ?? null }
+  })
+}
+export function disconnect(nodes: Step[], sources: string[]) {
+  const selected = new Set(sources)
+  return nodes.map(n => selected.has(n.id) ? { ...n, next: null } : n)
 }
 export function reorder(nodes: Step[], source: string, target: string) {
   const a = nodes.findIndex(n => n.id === source)
@@ -116,21 +167,40 @@ export function reorder(nodes: Step[], source: string, target: string) {
   list.splice(b, 0, list.splice(a, 1)[0])
   const shifted = list.map((n, i) => ({ ...n, start_us: nodes[i].start_us }))
   shifted.at(-1)!.start_us = Math.max(...shifted.map(endAt))
-  return valid(shifted)
+  return valid(shifted.map((n, i) => ({ ...n, next: n.next ? shifted[i + 1]?.id ?? null : null })))
+}
+export function connectNodes(nodes: Step[], source: string, target: string, fixed: 'source' | 'target' = 'source') {
+  const a = nodes.findIndex(n => n.id === source)
+  const b = nodes.findIndex(n => n.id === target)
+  if (a < 0 || b <= 0 || a === b || a === nodes.length - 1) throw Error('请选择有效的连线起点和终点')
+  let ordered = nodes
+  if (b !== a + 1) {
+    if (a > 0 && (fixed === 'target' || b === nodes.length - 1)) {
+      ordered = reorder(nodes, source, nodes[a < b ? b - 1 : b].id)
+    } else {
+      ordered = reorder(nodes, target, nodes[a < b ? a + 1 : a].id)
+    }
+  }
+  if (ordered[ordered.findIndex(n => n.id === source) + 1]?.id !== target) {
+    throw Error('开始和结束是主轴的两端，请先连接中间节点')
+  }
+  return ordered.map(n => n.id === source ? { ...n, next: target } : n)
 }
 export function moveFragment(nodes: Step[], ids: string[], delta: number) {
   return valid(nodes.map(n => ids.includes(n.id) && n.kind !== 'start' && n.kind !== 'end' ? { ...n, start_us: n.start_us + delta } : n))
 }
-export function arrange(nodes: Step[]): Record<string, Point> {
-  const width = nodes.length > 8 ? 5 : Math.ceil(nodes.length / 2)
+export function arrange(nodes: Step[], aspect?: number): Record<string, Point> {
+  const width = Math.max(1, Math.min(nodes.length, aspect
+    ? Math.ceil(Math.sqrt(nodes.length * aspect * 156 / 194))
+    : nodes.length > 8 ? 5 : Math.ceil(nodes.length / 2)))
   return Object.fromEntries(nodes.map((n, i) => {
     const row = Math.floor(i / width)
     const col = i % width
     return [n.id, { x: 6 + (row % 2 === 0 ? col : width - 1 - col) * 194, y: 28 + row * 156 }]
   }))
 }
-export function withNodes(project: Project, nodes: Step[], resetLayout = false): Project {
-  const positions = arrange(nodes)
+export function withNodes(project: Project, nodes: Step[], resetLayout = false, aspect?: number): Project {
+  const positions = arrange(nodes, aspect)
   if (!resetLayout) for (const n of nodes) {
     if (project.rotation.layout.positions[n.id]) positions[n.id] = project.rotation.layout.positions[n.id]
     else {

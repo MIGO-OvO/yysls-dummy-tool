@@ -23,31 +23,73 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Controls {
     pub record: u32,
     pub stop: u32,
+    pub test_start: u32,
+    pub test_stop: u32,
 }
 impl Default for Controls {
     fn default() -> Self {
-        Self { record: 8, stop: 9 }
+        Self {
+            record: 8,
+            stop: 9,
+            test_start: 10,
+            test_stop: 11,
+        }
     }
 }
 impl Controls {
-    fn codes(&self) -> [u32; 2] {
-        [111 + self.record, 111 + self.stop]
-    }
-    fn shortcuts(&self) -> Result<[Shortcut; 2]> {
-        if self.record == self.stop
-            || [self.record, self.stop]
-                .into_iter()
-                .any(|n| !(1..=24).contains(&n))
-        {
-            return Err("录制和停止需要两个不同的 F1–F24 键".into());
+    fn from_storage(value: Value) -> Result<Self> {
+        let missing_start = value.get("test_start").is_none();
+        let missing_stop = value.get("test_stop").is_none();
+        let mut controls: Self = serde_json::from_value(value).map_err(err)?;
+        let mut used = vec![controls.record, controls.stop];
+        if !missing_start {
+            used.push(controls.test_start);
         }
-        Ok([
-            format!("F{}", self.record).parse().map_err(err)?,
-            format!("F{}", self.stop).parse().map_err(err)?,
-        ])
+        if !missing_stop {
+            used.push(controls.test_stop);
+        }
+        let mut choose = |preferred| {
+            let key = [preferred, 10, 11, 7, 6, 13]
+                .into_iter()
+                .find(|key| !used.contains(key))
+                .unwrap();
+            used.push(key);
+            key
+        };
+        if missing_start {
+            controls.test_start = choose(10);
+        }
+        if missing_stop {
+            controls.test_stop = choose(11);
+        }
+        controls.shortcuts()?;
+        Ok(controls)
+    }
+
+    fn numbers(&self) -> [u32; 4] {
+        [self.record, self.stop, self.test_start, self.test_stop]
+    }
+    fn codes(&self) -> [u32; 4] {
+        self.numbers().map(|n| 111 + n)
+    }
+    fn shortcuts(&self) -> Result<[Shortcut; 4]> {
+        let keys = self.numbers();
+        if keys.into_iter().any(|n| !(1..=24).contains(&n))
+            || keys
+                .into_iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                != keys.len()
+        {
+            return Err("录制和打桩的四个快捷键须使用不同的 F1–F24 键".into());
+        }
+        let [record, stop, test_start, test_stop] =
+            keys.map(|n| format!("F{n}").parse().map_err(err));
+        Ok([record?, stop?, test_start?, test_stop?])
     }
     fn validate(&self, p: &Project, plan: &Plan) -> Result<()> {
         for n in self.codes() {
@@ -82,10 +124,21 @@ pub struct PlayRequest {
     pub task_id: Option<String>,
     pub repeat_run: Option<String>,
 }
+struct PreparedPlay {
+    variant: Variant,
+    protocol: Protocol,
+    target: Target,
+    delay_ms: u64,
+    task_id: Option<String>,
+    round: u32,
+    group: String,
+    plan: Plan,
+}
 #[derive(Default)]
 struct Runtime {
     active: Option<(&'static str, Arc<AtomicBool>)>,
     armed: Option<RecordRequest>,
+    armed_play: Option<PreparedPlay>,
     controls: Controls,
     warning: String,
 }
@@ -129,7 +182,20 @@ fn presets() -> Vec<Project> {
 }
 #[tauri::command]
 fn bootstrap(state: State<AppState>) -> Result<Value> {
-    let runtime = state.runtime.lock().map_err(err)?;
+    let (controls, warning, active, armed_weapon, armed_test) = {
+        let rt = state.runtime.lock().map_err(err)?;
+        (
+            rt.controls.clone(),
+            rt.warning.clone(),
+            rt.active.as_ref().map(|v| v.0),
+            rt.armed
+                .as_ref()
+                .map(|r| r.project.build.weapons[r.project.rotation.starting_weapon].clone()),
+            rt.armed_play
+                .as_ref()
+                .map(|r| json!({"project":r.variant.project.name,"target":r.target.title})),
+        )
+    };
     let db = state.db.lock().map_err(err)?;
     let records=db.list::<RecordingSession>("recording")?.into_iter().map(|s|{
         let name=db.get::<String>("recording_name",&s.id)?.unwrap_or(s.name);
@@ -150,8 +216,8 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
         .collect();
     Ok(
         json!({"presets":presets(),"projects":db.list::<Project>("project")?,"recordings":records,
-        "tasks":db.list::<Task>("task")?,"runs":runs,"controls":runtime.controls,"warning":runtime.warning,
-        "active":runtime.active.as_ref().map(|v|v.0),"armed":runtime.armed.is_some()}),
+        "tasks":db.list::<Task>("task")?,"runs":runs,"controls":controls,"warning":warning,
+        "active":active,"armed_weapon":armed_weapon,"armed_test":armed_test}),
     )
 }
 #[tauri::command]
@@ -160,7 +226,7 @@ fn list_windows() -> Vec<Target> {
 }
 #[tauri::command]
 fn validate_project(project: Project) -> Result<Value> {
-    let plan = compile(&project)?;
+    let plan = compile_draft(&project)?;
     Ok(json!({"duration_us":plan.duration_us,"count":plan.events.len()}))
 }
 #[tauri::command]
@@ -175,7 +241,7 @@ fn set_controls(
     project: Project,
 ) -> Result<()> {
     let shortcuts = controls.shortcuts()?;
-    controls.validate(&project, &compile(&project)?)?;
+    controls.validate(&project, &compile_draft(&project)?)?;
     let mut rt = state.runtime.lock().map_err(err)?;
     if rt.active.is_some() {
         return Err("请在空闲时修改快捷键".into());
@@ -206,30 +272,37 @@ fn set_controls(
         .put("settings", "controls", &controls)?;
     rt.controls = controls;
     rt.armed = None;
+    rt.armed_play = None;
     rt.warning.clear();
     Ok(())
 }
 #[tauri::command]
 fn arm_record(state: State<AppState>, request: RecordRequest) -> Result<()> {
+    let mut request = request;
+    request.project.keymap.fill_recording_bindings();
     let mut rt = state.runtime.lock().map_err(err)?;
     if rt.active.is_some() {
         return Err("请在空闲时设置录制".into());
     }
     check_target(&request.target, request.delay_ms)?;
     rt.controls
-        .validate(&request.project, &compile(&request.project)?)?;
+        .validate(&request.project, &compile_draft(&request.project)?)?;
     rt.armed = Some(request);
     Ok(())
 }
 fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
     let state = app.state::<AppState>();
     let mut rt = state.runtime.lock().map_err(err)?;
-    let request = request
+    if rt.active.is_some() {
+        return Err("请先完成当前录制、回放或截图".into());
+    }
+    let mut request = request
         .or_else(|| rt.armed.clone())
         .ok_or("请先在录制页准备录制")?;
+    request.project.keymap.fill_recording_bindings();
     check_target(&request.target, request.delay_ms)?;
     rt.controls
-        .validate(&request.project, &compile(&request.project)?)?;
+        .validate(&request.project, &compile_draft(&request.project)?)?;
     let codes = rt.controls.codes();
     let cancel = begin(&mut rt, "record")?;
     rt.armed = Some(request.clone());
@@ -295,8 +368,10 @@ fn stop(state: State<AppState>) -> Result<()> {
     Ok(())
 }
 #[tauri::command]
-fn recording_detail(state: State<AppState>, id: String) -> Result<RecordingSession> {
-    state.db.lock().map_err(err)?.recording(&id)
+fn recording_detail(state: State<AppState>, id: String) -> Result<Value> {
+    let recording = state.db.lock().map_err(err)?.recording(&id)?;
+    let trace = recording::weapon_trace(&recording, 300);
+    Ok(json!({"recording":recording,"trace":trace}))
 }
 #[tauri::command]
 fn import_recording(state: State<AppState>, mut recording: RecordingSession) -> Result<String> {
@@ -330,7 +405,7 @@ fn import_recording(state: State<AppState>, mut recording: RecordingSession) -> 
     {
         return Err("录制的设备、重复或截断标记有误".into());
     }
-    compile(&recording.project)?;
+    compile_draft(&recording.project)?;
     recording.id = id();
     state
         .db
@@ -362,10 +437,11 @@ fn convert_recording(
     }
     recording::convert(&record, from_us, to_us)
 }
-#[tauri::command]
-fn start_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> Result<()> {
+fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<PreparedPlay> {
+    if rt.active.is_some() {
+        return Err("请先完成当前录制、回放或截图".into());
+    }
     check_target(&request.target, request.delay_ms)?;
-    let mut rt = state.runtime.lock().map_err(err)?;
     let (variant, protocol, task_id, round, group) = {
         let db = state.db.lock().map_err(err)?;
         if let Some(id) = request.task_id {
@@ -419,20 +495,60 @@ fn start_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> R
         return Err("测试时长短于轴的结束时刻".into());
     }
     plan.duration_us = protocol.duration_us;
-    let cancel = begin(&mut rt, "play")?;
+    Ok(PreparedPlay {
+        variant,
+        protocol,
+        target: request.target,
+        delay_ms: request.delay_ms,
+        task_id,
+        round,
+        group,
+        plan,
+    })
+}
+#[tauri::command]
+fn arm_play(state: State<AppState>, request: PlayRequest) -> Result<()> {
+    let mut rt = state.runtime.lock().map_err(err)?;
+    rt.armed_play = Some(prepare_play(&state, &rt, request)?);
+    Ok(())
+}
+#[tauri::command]
+fn disarm_play(state: State<AppState>) -> Result<()> {
+    state.runtime.lock().map_err(err)?.armed_play = None;
+    Ok(())
+}
+#[tauri::command]
+fn start_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> Result<()> {
+    let mut rt = state.runtime.lock().map_err(err)?;
+    let play = prepare_play(&state, &rt, request)?;
+    launch_play(app, &mut rt, play)
+}
+fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<()> {
+    let cancel = begin(rt, "play")?;
+    rt.armed_play = None;
+    let PreparedPlay {
+        variant,
+        protocol,
+        target,
+        delay_ms,
+        task_id,
+        round,
+        group,
+        plan,
+    } = play;
     thread::spawn(move || {
-        phase(&app, "play", "countdown", request.delay_ms as i64 * 1000, 0);
+        phase(&app, "play", "countdown", delay_ms as i64 * 1000, 0);
         let run_id = id();
         let result = (|| -> Result<String> {
-            engine::countdown(request.delay_ms, &cancel)?;
-            if !request.target.focused() {
+            engine::countdown(delay_ms, &cancel)?;
+            if !target.focused() {
                 return Err("倒计时结束时目标窗口未在前台".into());
             }
             let created_at = now();
             phase(&app, "play", "active", 0, 0);
             let report = engine::execute(
                 &plan,
-                &mut native::Native(request.target.clone()),
+                &mut native::Native(target.clone()),
                 &cancel,
                 |t, n| phase(&app, "play", "active", t, n),
             );
@@ -444,7 +560,7 @@ fn start_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> R
                 task_id,
                 round,
                 group,
-                target: request.target,
+                target,
                 snapshot: variant,
                 protocol,
                 plan,
@@ -615,15 +731,30 @@ pub fn run() {
                         return;
                     }
                     let state = app.state::<AppState>();
-                    let Ok(rt) = state.runtime.try_lock() else {
+                    let Ok(mut rt) = state.runtime.try_lock() else {
                         return;
                     };
-                    let Ok([record, stop]) = rt.controls.shortcuts() else {
+                    let Ok([record, stop, test_start, test_stop]) = rt.controls.shortcuts() else {
                         return;
                     };
                     if let Some((mode, flag)) = &rt.active {
-                        if *shortcut == stop || (*mode == "record" && *shortcut == record) {
+                        let stop_requested = match *mode {
+                            "play" => *shortcut == test_stop,
+                            "record" => *shortcut == stop || *shortcut == record,
+                            _ => *shortcut == stop,
+                        };
+                        if stop_requested {
                             flag.store(true, Ordering::Release);
+                        }
+                    } else if *shortcut == test_start
+                        && rt
+                            .armed_play
+                            .as_ref()
+                            .is_some_and(|round| round.target.focused())
+                    {
+                        let play = rt.armed_play.take().unwrap();
+                        if let Err(e) = launch_play(app.clone(), &mut rt, play) {
+                            let _ = app.emit("operation", json!({"kind":"play","error":e}));
                         }
                     } else if *shortcut == record
                         && rt.armed.as_ref().is_some_and(|r| r.target.focused())
@@ -648,7 +779,11 @@ pub fn run() {
             };
             fs::create_dir_all(&data)?;
             let db = Store::open(&data.join("workbench.sqlite"))?;
-            let controls: Controls = db.get("settings", "controls")?.unwrap_or_default();
+            let controls = db
+                .get("settings", "controls")?
+                .map(Controls::from_storage)
+                .transpose()?
+                .unwrap_or_default();
             let mut runtime = Runtime {
                 controls,
                 ..Default::default()
@@ -687,6 +822,8 @@ pub fn run() {
             import_recording,
             rename_recording,
             convert_recording,
+            arm_play,
+            disarm_play,
             start_play,
             save_task,
             run_detail,
@@ -701,4 +838,21 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("启动工作台失败");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_record_shortcuts_keep_their_keys_when_test_shortcuts_are_added() {
+        let usual = Controls::from_storage(json!({"record":8,"stop":9})).unwrap();
+        assert_eq!(usual.numbers(), [8, 9, 10, 11]);
+        let customized = Controls::from_storage(json!({"record":10,"stop":11})).unwrap();
+        assert_eq!(customized.numbers(), [10, 11, 7, 6]);
+        assert!(
+            Controls::from_storage(json!({"record":8,"stop":9,"test_start":8,"test_stop":11}))
+                .is_err()
+        );
+    }
 }

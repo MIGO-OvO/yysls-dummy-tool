@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "砺衡",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "io.github.migo-ovo.yysls-dummy-tool",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -19,7 +19,8 @@
         "minWidth": 1040,
         "minHeight": 680,
         "dragDropEnabled": false,
-        "backgroundColor": "#151717"
+        "decorations": false,
+        "backgroundColor": "#f1ede4"
       }
     ],
     "security": {

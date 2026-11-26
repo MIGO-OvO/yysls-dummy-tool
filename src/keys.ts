@@ -1,7 +1,11 @@
+import definitions from '../templates/keymaps.json'
+import type { Keymap } from './types'
+
 const keys: Record<string, string> = {
   Tab: 'K9', Enter: 'K13', Esc: 'K27', Space: 'K32', Left: 'K37', Up: 'K38', Right: 'K39', Down: 'K40',
   Shift: 'K160', RShift: 'K161', Ctrl: 'K162', RCtrl: 'K163', Alt: 'K164', RAlt: 'K165',
   LMB: 'M1', RMB: 'M2', MMB: 'M3', Mouse4: 'M4', Mouse5: 'M5',
+  '~': 'K192', '`': 'K192',
   WheelUp: 'WheelUp', WheelDown: 'WheelDown', WheelLeft: 'WheelLeft', WheelRight: 'WheelRight',
 }
 export const keyLabel = (key: string) => {
@@ -29,6 +33,15 @@ export function keyboardCode(e: Pick<KeyboardEvent, 'code' | 'keyCode'>) {
 export const chordLabel = (chord: string[] | undefined) => chord?.map(keyLabel).join(' + ') ?? '未设置'
 export const common: Record<string, string> = {
   light: '轻击', heavy: '重击', charge: '重击蓄力', charge_light: '轻击蓄力', skill: '武学技', special: '特殊技',
-  follow: '武学派生', alt_follow: '轻击派生', heavy_follow: '重击派生', switch: '切换武器', dodge: '闪避',
-  parry: '卸势', jump: '跳跃', art1: '奇术 1', art2: '奇术 2', art3: '奇术 3', art4: '奇术 4',
+  follow: '武学派生', alt_follow: '轻击派生', heavy_follow: '重击派生',
+  switch: '易武技', switch_scroll: '滚轮切换武器', bow: '切换弓箭',
+  parry: '卸势', guard: '防御', lock_target: '锁敌',
+  move_forward: '向前移动', move_back: '向后移动', move_left: '向左移动', move_right: '向右移动',
+  dodge: '闪避 / 疾跑', jump: '跳跃', crouch: '下蹲', stroll: '漫步 / 收武器',
+  art1: '奇术 1', art2: '奇术 2', art3: '奇术 3', art4: '奇术 4',
 }
+export const keymapPresets: Keymap[] = definitions
+export const movementActions = ['move_forward', 'move_left', 'move_back', 'move_right'] as const
+export const recordingDefaults = Object.fromEntries(
+  [...movementActions, 'switch_scroll'].map(action => [action, keymapPresets[0].bindings[action]]),
+)

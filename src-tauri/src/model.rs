@@ -18,6 +18,32 @@ pub struct Keymap {
     #[serde(default)]
     pub extra: Vec<String>,
 }
+
+pub fn keymap_presets() -> &'static [Keymap; 2] {
+    static PRESETS: std::sync::OnceLock<[Keymap; 2]> = std::sync::OnceLock::new();
+    PRESETS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../templates/keymaps.json")).expect("内置键位格式")
+    })
+}
+
+impl Keymap {
+    pub fn fill_recording_bindings(&mut self) {
+        let defaults = &keymap_presets()[0].bindings;
+        for action in [
+            "move_forward",
+            "move_back",
+            "move_left",
+            "move_right",
+            "switch_scroll",
+        ] {
+            if let Some(chord) = defaults.get(action) {
+                self.bindings
+                    .entry(action.into())
+                    .or_insert_with(|| chord.clone());
+            }
+        }
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BuildPreset {
     pub id: String,
@@ -98,6 +124,8 @@ pub struct Step {
     pub down_order: u64,
     #[serde(default)]
     pub up_order: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon: Option<usize>,
 }
 impl Step {
     pub fn new(kind: Kind, label: impl Into<String>, start_us: i64, duration_us: i64) -> Self {
@@ -116,6 +144,7 @@ impl Step {
             animation_us: 0,
             down_order: 0,
             up_order: 0,
+            weapon: None,
         }
     }
 }
@@ -195,6 +224,12 @@ pub struct Plan {
     pub duration_us: i64,
 }
 pub fn compile(p: &Project) -> Result<Plan> {
+    compile_axis(p, true)
+}
+pub fn compile_draft(p: &Project) -> Result<Plan> {
+    compile_axis(p, false)
+}
+fn compile_axis(p: &Project, require_connected: bool) -> Result<Plan> {
     if p.schema_version != 1
         || p.id.is_empty()
         || p.name.trim().is_empty()
@@ -228,6 +263,20 @@ pub fn compile(p: &Project) -> Result<Plan> {
     if let Some(v) = &p.rotation.layout.viewport {
         if !(0.1..=4.).contains(&v.zoom) {
             return Err("画布缩放越界".into());
+        }
+    }
+    for (i, node) in nodes.iter().enumerate() {
+        let Some(next) = node.next.as_deref() else {
+            if require_connected && i + 1 < nodes.len() {
+                return Err(format!(
+                    "「{}」之后的连线已断开。接好主轴再执行。",
+                    node.label
+                ));
+            }
+            continue;
+        };
+        if Some(next) != nodes.get(i + 1).map(|step| step.id.as_str()) {
+            return Err("主轴连线与节点顺序不一致".into());
         }
     }
     let mut events = vec![];
@@ -274,7 +323,7 @@ fn expand(
         if !ids.insert(n.id.clone())
             || n.id.is_empty()
             || ids.len() > MAX_EVENTS
-            || n.next.as_deref() != nodes.get(i + 1).map(|v| v.id.as_str())
+            || (nested && n.next.as_deref() != nodes.get(i + 1).map(|v| v.id.as_str()))
         {
             return Err("节点重复、数量超限或连线与顺序不一致".into());
         }
@@ -285,6 +334,9 @@ fn expand(
             || base + n.start_us + n.duration_us > MAX_US
         {
             return Err(format!("节点「{}」的时间超出范围或顺序有误", n.label));
+        }
+        if n.weapon.is_some_and(|slot| slot > 1) {
+            return Err(format!("节点「{}」的武学槽位无效", n.label));
         }
         previous = n.start_us;
         let t = base + n.start_us;

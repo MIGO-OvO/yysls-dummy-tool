@@ -25,6 +25,7 @@ export interface Step {
   animation_us?: number
   down_order?: number
   up_order?: number
+  weapon?: number
 }
 export interface Point { x: number; y: number }
 export interface Layout { positions: Record<string, Point>; viewport?: { x: number; y: number; zoom: number } | null }
@@ -51,7 +52,8 @@ export interface Project {
   rotation: Rotation
 }
 export interface Target { hwnd: number; pid: number; title: string }
-export interface Controls { record: number; stop: number }
+export interface Controls { record: number; stop: number; test_start: number; test_stop: number }
+export interface ArmedTest { project: string; target: string }
 export interface RecordSummary {
   id: string
   name: string
@@ -67,6 +69,10 @@ export interface Recording {
   raw: (Atom & { device: string; repeat: boolean })[]
   environment: Record<string, unknown>
   project: Project
+}
+export interface RecordingPreview {
+  recording: Recording
+  trace: { before: number; after: number; switches: number }[]
 }
 export interface Protocol { duration_us: number; tolerance_us: number; dummy: string; resources: string; buffs: string; origin: string; preparation: string; tails: string }
 export interface Graduation { percent: number; version: string; method: string }
@@ -98,7 +104,7 @@ export interface Stats { n: number; mean: number | null; median: number | null; 
 export interface Comparison { a: Stats; b: Stats; change: number | null; csv: string }
 export interface Boot {
   presets: Project[]; projects: Project[]; recordings: RecordSummary[]; tasks: Task[]; runs: RunSummary[]
-  controls: Controls; warning: string; active: Phase['kind'] | null; armed: boolean
+  controls: Controls; warning: string; active: Phase['kind'] | null; armed_weapon: string | null; armed_test: ArmedTest | null
 }
 export interface Phase { kind: 'record' | 'play' | 'image'; state: 'countdown' | 'active'; elapsed_us: number; count: number }
 export interface Completion { kind: Phase['kind']; id?: string; error?: string }

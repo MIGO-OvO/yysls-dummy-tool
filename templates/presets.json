@@ -3,7 +3,7 @@
     "schema_version": 1,
     "id": "jun-example",
     "name": "裂石·钧 · 示例轴",
-    "template_version": "2026.09-r1",
+    "template_version": "2026.09-r2",
     "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
@@ -37,16 +37,16 @@
       ]
     },
     "keymap": {
-      "name": "示例键位",
+      "name": "惯用键鼠",
       "bindings": {
         "light": [
           "M1"
         ],
         "heavy": [
-          "M2"
+          "K82"
         ],
         "charge": [
-          "M2"
+          "K82"
         ],
         "charge_light": [
           "M1"
@@ -55,7 +55,7 @@
           "K81"
         ],
         "special": [
-          "K69"
+          "K192"
         ],
         "follow": [
           "K81"
@@ -64,19 +64,49 @@
           "M1"
         ],
         "heavy_follow": [
-          "M2"
+          "K82"
         ],
         "switch": [
           "K9"
         ],
+        "switch_scroll": [
+          "WheelDown"
+        ],
+        "bow": [
+          "WheelUp"
+        ],
+        "parry": [
+          "K69"
+        ],
+        "guard": [
+          "M2"
+        ],
+        "lock_target": [
+          "M3"
+        ],
+        "move_forward": [
+          "K87"
+        ],
+        "move_back": [
+          "K83"
+        ],
+        "move_left": [
+          "K65"
+        ],
+        "move_right": [
+          "K68"
+        ],
         "dodge": [
           "K160"
         ],
-        "parry": [
-          "K82"
-        ],
         "jump": [
           "K32"
+        ],
+        "crouch": [
+          "K67"
+        ],
+        "stroll": [
+          "K90"
         ],
         "art1": [
           "K49"
@@ -92,19 +122,11 @@
         ]
       },
       "extra": [
-        "K160",
         "K161",
         "K162",
         "K163",
         "K164",
-        "K165",
-        "M3",
-        "M4",
-        "M5",
-        "WheelUp",
-        "WheelDown",
-        "WheelLeft",
-        "WheelRight"
+        "K165"
       ]
     },
     "rotation": {
@@ -239,7 +261,7 @@
     "schema_version": 1,
     "id": "hong-example",
     "name": "鸣金·虹 · 示例轴",
-    "template_version": "2026.09-r1",
+    "template_version": "2026.09-r2",
     "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
@@ -265,16 +287,16 @@
       ]
     },
     "keymap": {
-      "name": "示例键位",
+      "name": "惯用键鼠",
       "bindings": {
         "light": [
           "M1"
         ],
         "heavy": [
-          "M2"
+          "K82"
         ],
         "charge": [
-          "M2"
+          "K82"
         ],
         "charge_light": [
           "M1"
@@ -283,7 +305,7 @@
           "K81"
         ],
         "special": [
-          "K69"
+          "K192"
         ],
         "follow": [
           "K81"
@@ -292,19 +314,49 @@
           "M1"
         ],
         "heavy_follow": [
-          "M2"
+          "K82"
         ],
         "switch": [
           "K9"
         ],
+        "switch_scroll": [
+          "WheelDown"
+        ],
+        "bow": [
+          "WheelUp"
+        ],
+        "parry": [
+          "K69"
+        ],
+        "guard": [
+          "M2"
+        ],
+        "lock_target": [
+          "M3"
+        ],
+        "move_forward": [
+          "K87"
+        ],
+        "move_back": [
+          "K83"
+        ],
+        "move_left": [
+          "K65"
+        ],
+        "move_right": [
+          "K68"
+        ],
         "dodge": [
           "K160"
         ],
-        "parry": [
-          "K82"
-        ],
         "jump": [
           "K32"
+        ],
+        "crouch": [
+          "K67"
+        ],
+        "stroll": [
+          "K90"
         ],
         "art1": [
           "K49"
@@ -320,19 +372,11 @@
         ]
       },
       "extra": [
-        "K160",
         "K161",
         "K162",
         "K163",
         "K164",
-        "K165",
-        "M3",
-        "M4",
-        "M5",
-        "WheelUp",
-        "WheelDown",
-        "WheelLeft",
-        "WheelRight"
+        "K165"
       ]
     },
     "rotation": {
@@ -428,7 +472,7 @@
     "schema_version": 1,
     "id": "ying-example",
     "name": "鸣金·影 · 示例轴",
-    "template_version": "2026.09-r1",
+    "template_version": "2026.09-r2",
     "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
@@ -452,16 +496,16 @@
       ]
     },
     "keymap": {
-      "name": "示例键位",
+      "name": "惯用键鼠",
       "bindings": {
         "light": [
           "M1"
         ],
         "heavy": [
-          "M2"
+          "K82"
         ],
         "charge": [
-          "M2"
+          "K82"
         ],
         "charge_light": [
           "M1"
@@ -470,7 +514,7 @@
           "K81"
         ],
         "special": [
-          "K69"
+          "K192"
         ],
         "follow": [
           "K81"
@@ -479,19 +523,49 @@
           "M1"
         ],
         "heavy_follow": [
-          "M2"
+          "K82"
         ],
         "switch": [
           "K9"
         ],
+        "switch_scroll": [
+          "WheelDown"
+        ],
+        "bow": [
+          "WheelUp"
+        ],
+        "parry": [
+          "K69"
+        ],
+        "guard": [
+          "M2"
+        ],
+        "lock_target": [
+          "M3"
+        ],
+        "move_forward": [
+          "K87"
+        ],
+        "move_back": [
+          "K83"
+        ],
+        "move_left": [
+          "K65"
+        ],
+        "move_right": [
+          "K68"
+        ],
         "dodge": [
           "K160"
         ],
-        "parry": [
-          "K82"
-        ],
         "jump": [
           "K32"
+        ],
+        "crouch": [
+          "K67"
+        ],
+        "stroll": [
+          "K90"
         ],
         "art1": [
           "K49"
@@ -507,19 +581,11 @@
         ]
       },
       "extra": [
-        "K160",
         "K161",
         "K162",
         "K163",
         "K164",
-        "K165",
-        "M3",
-        "M4",
-        "M5",
-        "WheelUp",
-        "WheelDown",
-        "WheelLeft",
-        "WheelRight"
+        "K165"
       ]
     },
     "rotation": {
@@ -615,7 +681,7 @@
     "schema_version": 1,
     "id": "feng-example",
     "name": "破竹·风 · 示例轴",
-    "template_version": "2026.09-r1",
+    "template_version": "2026.09-r2",
     "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
@@ -642,16 +708,16 @@
       ]
     },
     "keymap": {
-      "name": "示例键位",
+      "name": "惯用键鼠",
       "bindings": {
         "light": [
           "M1"
         ],
         "heavy": [
-          "M2"
+          "K82"
         ],
         "charge": [
-          "M2"
+          "K82"
         ],
         "charge_light": [
           "M1"
@@ -660,7 +726,7 @@
           "K81"
         ],
         "special": [
-          "K69"
+          "K192"
         ],
         "follow": [
           "K81"
@@ -669,19 +735,49 @@
           "M1"
         ],
         "heavy_follow": [
-          "M2"
+          "K82"
         ],
         "switch": [
           "K9"
         ],
+        "switch_scroll": [
+          "WheelDown"
+        ],
+        "bow": [
+          "WheelUp"
+        ],
+        "parry": [
+          "K69"
+        ],
+        "guard": [
+          "M2"
+        ],
+        "lock_target": [
+          "M3"
+        ],
+        "move_forward": [
+          "K87"
+        ],
+        "move_back": [
+          "K83"
+        ],
+        "move_left": [
+          "K65"
+        ],
+        "move_right": [
+          "K68"
+        ],
         "dodge": [
           "K160"
         ],
-        "parry": [
-          "K82"
-        ],
         "jump": [
           "K32"
+        ],
+        "crouch": [
+          "K67"
+        ],
+        "stroll": [
+          "K90"
         ],
         "art1": [
           "K49"
@@ -697,19 +793,11 @@
         ]
       },
       "extra": [
-        "K160",
         "K161",
         "K162",
         "K163",
         "K164",
-        "K165",
-        "M3",
-        "M4",
-        "M5",
-        "WheelUp",
-        "WheelDown",
-        "WheelLeft",
-        "WheelRight"
+        "K165"
       ]
     },
     "rotation": {

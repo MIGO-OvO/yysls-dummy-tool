@@ -1,0 +1,188 @@
+[
+  {
+    "name": "惯用键鼠",
+    "bindings": {
+      "light": [
+        "M1"
+      ],
+      "heavy": [
+        "K82"
+      ],
+      "charge": [
+        "K82"
+      ],
+      "charge_light": [
+        "M1"
+      ],
+      "skill": [
+        "K81"
+      ],
+      "special": [
+        "K192"
+      ],
+      "follow": [
+        "K81"
+      ],
+      "alt_follow": [
+        "M1"
+      ],
+      "heavy_follow": [
+        "K82"
+      ],
+      "switch": [
+        "K9"
+      ],
+      "switch_scroll": [
+        "WheelDown"
+      ],
+      "bow": [
+        "WheelUp"
+      ],
+      "parry": [
+        "K69"
+      ],
+      "guard": [
+        "M2"
+      ],
+      "lock_target": [
+        "M3"
+      ],
+      "move_forward": [
+        "K87"
+      ],
+      "move_back": [
+        "K83"
+      ],
+      "move_left": [
+        "K65"
+      ],
+      "move_right": [
+        "K68"
+      ],
+      "dodge": [
+        "K160"
+      ],
+      "jump": [
+        "K32"
+      ],
+      "crouch": [
+        "K67"
+      ],
+      "stroll": [
+        "K90"
+      ],
+      "art1": [
+        "K49"
+      ],
+      "art2": [
+        "K50"
+      ],
+      "art3": [
+        "K51"
+      ],
+      "art4": [
+        "K52"
+      ]
+    },
+    "extra": [
+      "K161",
+      "K162",
+      "K163",
+      "K164",
+      "K165"
+    ]
+  },
+  {
+    "name": "惯用侧键",
+    "bindings": {
+      "light": [
+        "M1"
+      ],
+      "heavy": [
+        "M5"
+      ],
+      "charge": [
+        "M5"
+      ],
+      "charge_light": [
+        "M1"
+      ],
+      "skill": [
+        "K81"
+      ],
+      "special": [
+        "K69"
+      ],
+      "follow": [
+        "K81"
+      ],
+      "alt_follow": [
+        "M1"
+      ],
+      "heavy_follow": [
+        "M5"
+      ],
+      "switch": [
+        "K9"
+      ],
+      "switch_scroll": [
+        "WheelDown"
+      ],
+      "bow": [
+        "WheelUp"
+      ],
+      "parry": [
+        "M2"
+      ],
+      "guard": [
+        "M4"
+      ],
+      "lock_target": [
+        "M3"
+      ],
+      "move_forward": [
+        "K87"
+      ],
+      "move_back": [
+        "K83"
+      ],
+      "move_left": [
+        "K65"
+      ],
+      "move_right": [
+        "K68"
+      ],
+      "dodge": [
+        "K160"
+      ],
+      "jump": [
+        "K32"
+      ],
+      "crouch": [
+        "K67"
+      ],
+      "stroll": [
+        "K90"
+      ],
+      "art1": [
+        "K49"
+      ],
+      "art2": [
+        "K50"
+      ],
+      "art3": [
+        "K51"
+      ],
+      "art4": [
+        "K52"
+      ]
+    },
+    "extra": [
+      "K161",
+      "K162",
+      "K163",
+      "K164",
+      "K165"
+    ]
+  }
+]

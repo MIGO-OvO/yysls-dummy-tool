@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { listen } from '@tauri-apps/api/event'
-import { Activity, ArrowDownToLine, BarChart3, CircleDot, Clock3, Crosshair, FilePlus2, FlaskConical, Gamepad2,
+import { Activity, ArrowDownToLine, BarChart3, CircleDot, Clock3, Crosshair, FilePlus2, FlaskConical,
   GitBranch, Keyboard, Play, Save, Square, Swords, Upload, X } from 'lucide-react'
 import { Editor } from './Editor'
 import { Configuration, Records, WindowField, previewImage } from './Configuration'
 import { Results, TestLab } from './TestLab'
 import { call, download, pick, type Guard } from './ipc'
-import type { Boot, Completion, Evidence, Phase, PlayRequest, Project, Recording, Settlement, Target, TestRun } from './types'
+import type { Boot, Completion, Evidence, Phase, PlayRequest, Project, Recording, RecordingPreview, Settlement, Target, TestRun } from './types'
 import { blank, id, seconds } from './timing'
 import { Button, Field, IconButton } from './ui'
+import { WindowBar } from './WindowBar'
 import './style.css'
 
 type Page = 'editor' | 'keys' | 'record' | 'test' | 'results'
@@ -19,9 +20,9 @@ const tabs = [
   ['test', '打桩测试', FlaskConical], ['results', '结果对比', BarChart3],
 ] as const
 const headings = {
-  editor: ['排轴工作台', '安排技能、蓄力和切武器的先后时序'],
-  keys: ['键位与流派', '按游戏内设置绑定动作，配置双武学与起始武器'],
-  record: ['手打录制', '保留操作时序，生成可继续编辑的节点轴'],
+  editor: ['排轴工作台', '技能、走位与武器切换'],
+  keys: ['键位与流派', '选择内置方案，按游戏设置调整键位'],
+  record: ['手打录制', '选好起手武学，录下技能和走位'],
   test: ['打桩测试', '固定测试条件，确认装备后执行'],
   results: ['结果对比', '录入结算，核对调度表现与装备差异'],
 }
@@ -37,11 +38,12 @@ function App() {
   const [target, setTarget] = useState<Target>()
   const [delay, setDelay] = useState(3000)
   const [motion, setMotion] = useState(false)
+  const [recordStarter, setRecordStarter] = useState<{ projectId: string; weapon: number }>()
   const [phase, setPhase] = useState<Phase | null>(null)
   const [countdownEnd, setCountdownEnd] = useState(0)
   const [clock, setClock] = useState(Date.now())
   const [recordId, setRecordId] = useState('')
-  const [preview, setPreview] = useState<Recording | null>(null)
+  const [preview, setPreview] = useState<RecordingPreview | null>(null)
   const [runId, setRunId] = useState('')
   const [run, setRun] = useState<TestRun | null>(null)
   const [evidence, setEvidence] = useState<Evidence | null>(null)
@@ -132,7 +134,7 @@ function App() {
     let cancelled = false
     setPreview(null)
     if (recordId) guard(async () => {
-      const item = await call<Recording>('recording_detail', { id:recordId })
+      const item = await call<RecordingPreview>('recording_detail', { id:recordId })
       if (!cancelled) setPreview(item)
     })
     return () => { cancelled = true }
@@ -157,8 +159,8 @@ function App() {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   })
-  if (!boot || !project) return <div className="boot-screen"><div className="brand-logo"><Swords size={20}/></div>
-    <strong>砺衡</strong><p>{message?.error ? message.text : '正在打开本地工作台…'}</p></div>
+  if (!boot || !project) return <div className="app"><WindowBar guard={guard}/><div className="boot-screen">
+    <p>{message?.error ? message.text : '正在打开本地工作台…'}</p></div></div>
   const chooseProject = (p: Project) => {
     if (dirty && !window.confirm('当前方案有未保存的更改，切换方案？')) return
     selectProject(p)
@@ -174,9 +176,10 @@ function App() {
     setModal(null)
   })
   const targetUI = <WindowField targets={windows} target={target} onChange={setTarget} refresh={refreshWindows} />
+  const startingWeapon = recordStarter?.projectId === project.id ? recordStarter.weapon : project.rotation.starting_weapon
   const recordRequest = () => {
     if (!target) throw Error('请先选择目标窗口')
-    return { project, target, motion, delay_ms:delay }
+    return { project: { ...project, rotation: { ...project.rotation, starting_weapon: startingWeapon } }, target, motion, delay_ms:delay }
   }
   const stop = () => guard(() => call<void>('stop'))
   const play = async (request: PlayRequest) => { await call('start_play', { request });await refresh() }
@@ -186,10 +189,10 @@ function App() {
     await refresh();notify('结算已入库')
   }
   return <div className="app">
+    <WindowBar guard={guard}/>
     <header className="topbar">
-      <div className="brand"><div className="brand-logo"><Swords size={21} strokeWidth={1.7}/></div><div><strong>砺衡</strong><small>燕云打桩工作台</small></div></div>
       <nav aria-label="工作台导航">{tabs.map(([key,label,Icon]) => <button key={key} type="button" className={page === key ? 'on' : ''}
-        onClick={() => setPage(key)}><Icon size={16}/>{label}</button>)}</nav>
+        aria-current={page === key ? 'page' : undefined} onClick={() => setPage(key)}><Icon size={16}/>{label}</button>)}</nav>
       <span className="spacer" />
       <div className="header-actions">
         <IconButton label="导入轴方案" onClick={() => guard(async () => {
@@ -207,11 +210,10 @@ function App() {
     </header>
     <main className={`workbench page-${page}`}>
       <div className="page-heading">
-        <div><div className="breadcrumb"><Gamepad2 size={13}/> 燕云十六声 <span>/</span> {project.build.name}</div>
-          <h1>{headings[page][0]}</h1><p>{headings[page][1]}</p></div>
+        <div><h1>{headings[page][0]}</h1><p>{headings[page][1]}</p></div>
         <div className="heading-status">
           <div className="status-indicator"><i className={active ? 'amber' : ''}/>{active ? phaseLabels[active] + '中' : '本地工作区'}</div>
-          {active ? <Button primary icon={<Square size={15}/>} onClick={stop}>停止 · F{boot.controls.stop}</Button>
+          {active ? <Button primary icon={<Square size={15}/>} onClick={stop}>停止 · F{active === 'play' ? boot.controls.test_stop : boot.controls.stop}</Button>
             : page === 'editor' && <Button primary icon={<Play size={15}/>} onClick={() => setPage('test')}>前往打桩</Button>}
         </div>
       </div>
@@ -243,7 +245,8 @@ function App() {
       {page === 'keys' && <Configuration project={project} controls={boot.controls} commit={commit} guard={guard}
         saveControls={controls => guard(async () => { await call('set_controls', { controls, project });await refresh();notify('全局控制键已更新') })} />}
       {page === 'record' && <Records records={boot.recordings} chosen={recordId} choose={setRecordId} preview={preview} delay={delay} setDelay={setDelay}
-        targetUI={targetUI} motion={motion} setMotion={setMotion} running={active === 'record'} armed={boot.armed} controls={boot.controls} stop={stop} guard={guard}
+        targetUI={targetUI} motion={motion} setMotion={setMotion} running={active === 'record'} armedWeapon={boot.armed_weapon} controls={boot.controls} stop={stop} guard={guard}
+        project={project} startingWeapon={startingWeapon} setStartingWeapon={weapon => setRecordStarter({ projectId: project.id, weapon })}
         start={() => guard(async () => { await call('start_record', { request:recordRequest() });await refresh() })}
         arm={() => guard(async () => { await call('arm_record', { request:recordRequest() });await refresh();notify(`录制已就绪。切到目标窗口后按 F${boot.controls.record}`) })}
         convert={(key,from,to) => guard(async () => {
@@ -259,7 +262,8 @@ function App() {
           await refresh();setRecordId(key);notify('已导入原始录制')
         })} />}
       <div className="lab-holder" hidden={page !== 'test'}><TestLab key={project.id} project={project} projects={boot.projects} tasks={boot.tasks} runs={boot.runs}
-        target={target} targetUI={targetUI} guard={guard} active={!!active} refresh={refresh} play={play} showRun={showRun}/></div>
+        target={target} targetUI={targetUI} guard={guard} active={!!active} refresh={refresh} play={play} showRun={showRun}
+        controls={boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}/></div>
       {page === 'results' && <Results tasks={boot.tasks} runs={boot.runs} selected={runId} select={showRun} record={run} guard={guard}
         settle={saveSettlement} evidence={evidence} setEvidence={setEvidence} active={!!active}
         repeat={r => {setRepeat(r);setRepeatConfirmed(false)}}
@@ -270,7 +274,8 @@ function App() {
         })} />}
     </main>
     <footer><span><i/> SQLite 本地存储</span><span><Crosshair size={12}/>{project.build.weapons[project.rotation.starting_weapon]} 起手</span>
-      <span><Clock3 size={12}/>{project.rotation.calibration}</span><span className="spacer"/><span>F{boot.controls.record} 录制 · F{boot.controls.stop} 停止</span></footer>
+      <span><Clock3 size={12}/>{project.rotation.calibration}</span><span className="spacer"/>
+      <span>录制 F{boot.controls.record} / F{boot.controls.stop} · 打桩 F{boot.controls.test_start} / F{boot.controls.test_stop}</span></footer>
     {message && <div className={`toast ${message.error ? 'bad' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}
       <IconButton label="关闭通知" onClick={() => setMessage(null)}><X size={15}/></IconButton></div>}
     {modal && <div className="overlay"><div className="dialog" role="dialog" aria-modal aria-label="管理方案"><div className="panel-title"><h2>{{ new:'新建空轴',rename:'重命名方案',copy:'另存为方案' }[modal]}</h2></div>

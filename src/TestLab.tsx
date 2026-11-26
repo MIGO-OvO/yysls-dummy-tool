@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { Activity, BarChart3, Camera, ClipboardCheck, Download, FlaskConical, Play, ScanLine, Target as TargetIcon, Upload } from 'lucide-react'
-import type { Benchmark, Comparison, Evidence, Gear, ImageInfo, OcrRead, PlayRequest, Project, Protocol, Region, RunSummary, Settlement, Stats, Target, Task, TestRun } from './types'
+import { Activity, BarChart3, Camera, ClipboardCheck, Download, FlaskConical, Keyboard, Play, ScanLine, Square, Target as TargetIcon, Upload } from 'lucide-react'
+import type { ArmedTest, Benchmark, Comparison, Controls, Evidence, Gear, ImageInfo, OcrRead, PlayRequest, Project, Protocol, Region, RunSummary, Settlement, Stats, Target, Task, TestRun } from './types'
 import { call, download, pick, type Guard } from './ipc'
 import { id, ms, seconds, us } from './timing'
 import { Button, Empty, Field, NumberField, fmt, stamp } from './ui'
@@ -13,9 +13,11 @@ const initialProtocol = (p: Project): Protocol => ({
   origin: '倒计时归零开始执行', preparation: '倒计时内完成，轴内操作计时', tails: '统计窗口内计入',
 })
 
-export function TestLab({ project, projects, target, targetUI, tasks, runs, active, guard, refresh, play, showRun }: {
+export function TestLab({ project, projects, target, targetUI, tasks, runs, active, guard, refresh, play, showRun,
+  controls, armedTest, playing, stop }: {
   project: Project; projects: Project[]; target?: Target; targetUI: ReactNode; tasks: Task[]; runs: RunSummary[]
   active: boolean; guard: Guard; refresh: () => Promise<void>; play: (request: PlayRequest) => Promise<void>; showRun: (id: string) => void
+  controls: Controls; armedTest: ArmedTest | null; playing: boolean; stop: () => void
 }) {
   const [protocol, setProtocol] = useState(() => initialProtocol(project))
   const [a, setA] = useState(() => gear('装备 A'))
@@ -47,11 +49,25 @@ export function TestLab({ project, projects, target, targetUI, tasks, runs, acti
     await call('save_task', { task: draft })
     await refresh();setTaskId(draft.id);setReady(false)
   })
-  const start = (withTask: boolean) => guard(async () => {
+  const start = (withTask: boolean, armed: boolean) => guard(async () => {
     if (!ready || !target) throw Error('请选择目标窗口并确认本轮已就绪')
-    await play({ variant, protocol, target, delay_ms: delay, task_id: withTask ? taskId : undefined })
+    const request = { variant, protocol, target, delay_ms: delay, task_id: withTask ? taskId : undefined }
+    if (armed) {
+      await call('arm_play', { request })
+      await refresh()
+    } else await play(request)
     setReady(false)
   })
+  const playButtons = (withTask: boolean) => {
+    const disabled = active || !target || !ready ||
+      !!(withTask && previous && !previous.settlement && previous.report.reason === '完成')
+    return <div className="row">
+      <Button primary icon={<Play size={14}/>} disabled={disabled} onClick={() => start(withTask, false)}>
+        {withTask ? '开始下一轮' : '执行一轮'}
+      </Button>
+      <Button icon={<Keyboard size={14}/>} disabled={disabled} onClick={() => start(withTask, true)}>准备 F{controls.test_start} 启动</Button>
+    </div>
+  }
   useEffect(() => { setReady(false) }, [taskId, currentRound, a, b, baseA, baseB, mode, project.id, target?.hwnd])
   return <div className="split-page lab">
     <div className="stack">
@@ -79,12 +95,13 @@ export function TestLab({ project, projects, target, targetUI, tasks, runs, acti
           {mode === 'ab' && <p className="muted">同流派共用一份轴、键位和心法。跨流派可为 B 组选择已保存的轴。开始每轮前手动更换装备并确认。</p>}
         </div>
       </section>
-      <section className="panel content-panel"><div className="panel-title"><TargetIcon size={16}/><h2>就绪与执行</h2></div>
+      <section className="panel content-panel"><div className="panel-title"><TargetIcon size={16}/><h2>就绪与执行</h2><span className="spacer"/>
+        <kbd>F{controls.test_start} 启动</kbd><kbd>F{controls.test_stop} 停止</kbd></div>
         <div className="content">{targetUI}
           <NumberField label="执行倒计时" unit="s" min={0} max={60} step={0.5} value={delay / 1000} onValue={n => setDelay(us(n))} />
           {mode !== 'one' && <Button disabled={active} onClick={makeTask}>保存任务快照</Button>}
           {mode === 'one' && !task && <><label className="check"><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />已确认装备、心法、起始武器和木桩状态</label>
-            <Button primary icon={<Play size={14}/>} disabled={active || !target || !ready} onClick={() => start(false)}>执行一轮</Button></>}
+            {playButtons(false)}</>}
           <Field label="继续已保存任务"><select value={taskId} onChange={e => setTaskId(e.target.value)}><option value="">选择任务</option>
             {tasks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.a.project.build.name}</option>)}</select></Field>
           {task && next && <div className="task-ready">
@@ -93,8 +110,14 @@ export function TestLab({ project, projects, target, targetUI, tasks, runs, acti
               <p>下一轮 {task.b ? currentRound % 2 ? 'B' : 'A' : 'A'} · {next.gear.name} · {next.project.build.name}</p>
               <label className="check"><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />装备与准备状态已就绪</label>
               {previous && !previous.settlement && previous.report.reason === '完成' && <Button onClick={() => showRun(previous.id)}>确认上一轮结算</Button>}
-              <Button primary icon={<Play size={14}/>} disabled={active || !target || !ready || !!(previous && !previous.settlement && previous.report.reason === '完成')} onClick={() => start(true)}>开始下一轮</Button>
+              {playButtons(true)}
             </> : <p>任务轮次已完成。</p>}
+          </div>}
+          {playing && <Button icon={<Square size={14}/>} onClick={stop}>停止打桩 · F{controls.test_stop}</Button>}
+          {armedTest && !playing && <div className="task-ready">
+            <p className="armed-state"><Keyboard size={14}/> 已准备 · {armedTest.project}</p>
+            <p className="muted">切到「{armedTest.target}」后按 F{controls.test_start} 开始。</p>
+            <Button onClick={() => guard(async () => { await call('disarm_play'); await refresh() })}>取消准备</Button>
           </div>}
         </div>
       </section>

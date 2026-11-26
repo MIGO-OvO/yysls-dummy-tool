@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Download, Gamepad2, Keyboard, Mouse, Plus, Settings2, Upload } from 'lucide-react'
+import { Download, Gamepad2, Keyboard, Mouse, Plus, Settings2, Swords, Upload } from 'lucide-react'
 import { call, download, pick, type Guard } from './ipc'
-import { chordLabel, common, keyCode, keyboardCode, keyLabel } from './keys'
+import { chordLabel, common, keyCode, keyboardCode, keyLabel, keymapPresets, movementActions, recordingDefaults } from './keys'
 import { id, ms, seconds, us } from './timing'
-import type { Controls, Evidence, Project, Recording, RecordSummary, Target } from './types'
+import type { Controls, Evidence, Project, RecordingPreview, RecordSummary, Target } from './types'
 import { Button, Empty, Field, NumberField, fmt, stamp } from './ui'
 
 export function WindowField({ targets, target, onChange, refresh }: {
@@ -24,8 +24,10 @@ export function Configuration({ project, commit, controls, saveControls, guard }
   const [chord, setChord] = useState<string[]>([])
   const [slot, setSlot] = useState('')
   const [extra, setExtra] = useState(project.keymap.extra.map(keyLabel).join(', '))
+  const bindings = { ...recordingDefaults, ...project.keymap.bindings }
+  const actions = [...new Set([...Object.keys(common).filter(action => action in bindings), ...Object.keys(bindings)])]
   useEffect(() => { setExtra(project.keymap.extra.map(keyLabel).join(', ')) }, [project.keymap.extra])
-  useEffect(() => { setKeys(controls) }, [controls.record, controls.stop])
+  useEffect(() => { setKeys(controls) }, [controls.record, controls.stop, controls.test_start, controls.test_stop])
   const bind = (action: string, values: string[]) => commit({ ...project, keymap: { ...project.keymap, bindings: { ...project.keymap.bindings, [action]: values } } })
   const updateBuild = (fn: (b: Project['build']) => Project['build']) => commit({ ...project, build: fn(project.build) })
   const label = (weapon: number, action: string, value: string) => updateBuild(b => {
@@ -51,17 +53,30 @@ export function Configuration({ project, commit, controls, saveControls, guard }
       <div className="panel-title"><Keyboard size={17} /><h2>动作键位</h2><span className="spacer" />
         <Button icon={<Upload size={14} />} onClick={() => transfer('keymap', true)}>导入</Button><Button icon={<Download size={14} />} onClick={() => transfer('keymap', false)}>导出</Button></div>
       <div className="content">
+        <div className="preset-picker" role="group" aria-label="内置键位">
+          {keymapPresets.map((preset, index) => {
+            const pressed = project.keymap.name === preset.name &&
+              Object.entries(preset.bindings).every(([k,v]) => chordLabel(bindings[k]) === chordLabel(v))
+            const Icon = index ? Mouse : Keyboard
+            return <button key={preset.name} type="button" aria-pressed={pressed} onClick={() => commit({
+              ...project,
+              keymap: { name: preset.name, bindings: { ...project.keymap.bindings, ...preset.bindings },
+                extra: [...new Set([...preset.extra, ...project.keymap.extra])] },
+            })}><Icon size={17}/><b>{preset.name}</b></button>
+          })}
+        </div>
+        <p className="muted">对应游戏动作模式的「标准键鼠」和「惯用侧键」。选择后可继续改键。</p>
         <Field label="键位方案名称"><input value={project.keymap.name} onChange={e => commit({ ...project, keymap: { ...project.keymap, name: e.target.value } })} /></Field>
         <p className="muted">按实际游戏设置填写。组合键以 + 连接，例如 Ctrl + E。鼠标支持 LMB、RMB、MMB、Mouse4、Mouse5 和滚轮。</p>
         <div className="bindings">
-          {Object.entries(project.keymap.bindings).map(([action, value]) => <div className="binding-row" key={action}>
-            <b>{common[action] ?? action}</b><Binding value={value} onChange={v => guard(() => bind(action, v))} guard={guard} />
+          {actions.map(action => <div className="binding-row" key={action}>
+            <b>{common[action] ?? action}</b><Binding label={common[action] ?? action} value={bindings[action]} onChange={v => guard(() => bind(action, v))} guard={guard} />
             <Button onClick={() => { setInput(action); setChord([]) }}>采键</Button>
           </div>)}
         </div>
         <div className="row"><input aria-label="自定义动作 ID" placeholder="自定义动作 ID" value={slot} onChange={e => setSlot(e.target.value)} />
           <Button icon={<Plus size={14} />} onClick={() => guard(() => {
-            if (!/^[A-Za-z][A-Za-z\d_-]*$/.test(slot) || slot in project.keymap.bindings) throw Error('动作 ID 需以字母开头，且在方案中唯一')
+            if (!/^[A-Za-z][A-Za-z\d_-]*$/.test(slot) || slot in bindings) throw Error('动作 ID 需以字母开头，且在方案中唯一')
             bind(slot, ['K69']);setSlot('')
           })}>添加动作</Button></div>
         <Field label="额外录制键位"><input value={extra} onChange={e => setExtra(e.target.value)} onBlur={() => guard(() => {
@@ -101,7 +116,9 @@ export function Configuration({ project, commit, controls, saveControls, guard }
       <section className="panel content-panel"><div className="panel-title"><Settings2 size={16} /><h2>全局控制键</h2></div>
         <div className="content"><div className="form-grid">
           <NumberField label="录制开关 F 键" value={keys.record} min={1} max={24} onValue={n => setKeys({ ...keys, record: n })} />
-          <NumberField label="立即停止 F 键" value={keys.stop} min={1} max={24} onValue={n => setKeys({ ...keys, stop: n })} />
+          <NumberField label="停止录制 F 键" value={keys.stop} min={1} max={24} onValue={n => setKeys({ ...keys, stop: n })} />
+          <NumberField label="启动打桩 F 键" value={keys.test_start} min={1} max={24} onValue={n => setKeys({ ...keys, test_start: n })} />
+          <NumberField label="停止打桩 F 键" value={keys.test_stop} min={1} max={24} onValue={n => setKeys({ ...keys, test_stop: n })} />
         </div><Button onClick={() => saveControls(keys)}>应用控制键</Button></div>
       </section>
     </div>
@@ -122,10 +139,10 @@ export function Configuration({ project, commit, controls, saveControls, guard }
   </div>
 }
 
-function Binding({ value, onChange, guard }: { value: string[]; onChange: (chord: string[]) => void; guard: Guard }) {
+function Binding({ label, value, onChange, guard }: { label: string; value: string[]; onChange: (chord: string[]) => void; guard: Guard }) {
   const [text, setText] = useState(chordLabel(value))
   useEffect(() => { setText(chordLabel(value)) }, [value])
-  return <input aria-label="动作键位" value={text} onChange={e => setText(e.target.value)} onBlur={() => guard(() => {
+  return <input aria-label={label} value={text} onChange={e => setText(e.target.value)} onBlur={() => guard(() => {
     if (text === chordLabel(value)) return
     const codes = text.split('+').map(keyCode)
     if (new Set(codes).size !== codes.length || codes.length > 8 || codes.slice(0, -1).some(code => code.startsWith('Wheel'))) {
@@ -136,25 +153,34 @@ function Binding({ value, onChange, guard }: { value: string[]; onChange: (chord
 }
 
 export function Records({ records, chosen, choose, preview, delay, setDelay, targetUI, motion, setMotion, start, arm,
-  stop, armed, running, controls, convert, rename, importRaw, guard }: {
-  records: RecordSummary[]; chosen: string; choose: (id: string) => void; preview: Recording | null
+  stop, armedWeapon, running, controls, convert, rename, importRaw, guard, project, startingWeapon, setStartingWeapon }: {
+  records: RecordSummary[]; chosen: string; choose: (id: string) => void; preview: RecordingPreview | null
   delay: number; setDelay: (n: number) => void; targetUI: React.ReactNode; motion: boolean; setMotion: (b: boolean) => void
-  start: () => void; arm: () => void; stop: () => void; armed: boolean; running: boolean; controls: Controls
+  start: () => void; arm: () => void; stop: () => void; armedWeapon: string | null; running: boolean; controls: Controls
   convert: (id: string, from: number, to: number) => void; rename: (id: string, name: string) => void
   importRaw: () => void; guard: Guard
+  project: Project; startingWeapon: number; setStartingWeapon: (slot: number) => void
 }) {
   const current = records.find(r => r.id === chosen)
   const [from, setFrom] = useState(0)
   const [to, setTo] = useState(0)
+  const session = preview?.recording
+  const moveKeys = movementActions.map(action => project.keymap.bindings[action] ?? recordingDefaults[action])
   useEffect(() => { setFrom(0);setTo(current?.duration_us ?? 0) }, [current?.id, current?.duration_us])
   return <div className="split-page records">
     <div className="stack">
-      <section className="panel content-panel"><div className="panel-title"><Mouse size={17} /><h2>录制设置</h2></div>
+      <section className="panel content-panel"><div className="panel-title"><Mouse size={17} /><h2>录制设置</h2><span className="spacer"/><kbd>{project.keymap.name}</kbd></div>
         <div className="content">{targetUI}
-          <NumberField label="倒计时" unit="s" min={0} max={60} step={0.5} value={delay / 1000} onValue={n => setDelay(us(n))} />
-          <label className="check"><input type="checkbox" checked={motion} onChange={e => setMotion(e.target.checked)} />录制鼠标相对位移</label>
-          <div className="row"><Button disabled={running} onClick={arm}>{armed ? '更新热键录制设置' : `准备 F${controls.record} 录制`}</Button>
+          <div className="form-grid"><Field label="本次起手武学"><select aria-label="本次起手武学" disabled={running}
+            value={startingWeapon} onChange={e => setStartingWeapon(Number(e.target.value))}>
+            {project.build.weapons.map((w, i) => <option key={i} value={i}>{w}</option>)}
+          </select></Field>
+          <NumberField label="倒计时" unit="s" min={0} max={60} step={0.5} value={delay / 1000} onValue={n => setDelay(us(n))} /></div>
+          <div className="capture-options"><div className="row"><span>角色移动</span>{moveKeys.map((chord, i) => <kbd key={i}>{chordLabel(chord)}</kbd>)}</div>
+            <label className="check"><input type="checkbox" checked={motion} onChange={e => setMotion(e.target.checked)} />同时录制鼠标视角</label></div>
+          <div className="row"><Button disabled={running} onClick={arm}>{armedWeapon ? '更新热键录制设置' : `准备 F${controls.record} 录制`}</Button>
             <Button primary onClick={running ? stop : start}>{running ? '停止录制' : '倒计时录制'}</Button></div>
+          {armedWeapon && <p className="armed-state"><Swords size={14}/>热键已准备 · {armedWeapon} 起手</p>}
           <p className="muted">准备后切到目标窗口，按 F{controls.record} 开始或停止。F{controls.stop} 可立即停止。</p>
         </div>
       </section>
@@ -164,19 +190,25 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
       </section>
     </div>
     <section className="panel content-panel"><div className="panel-title"><Gamepad2 size={17} /><h2>录制预览</h2></div>
-      {current && preview ? <div className="content">
+      {current && preview && session ? <div className="content">
         <div className="between"><div><h3>{current.name}</h3><p className="muted">{stamp(current.created_at)} · {current.reason} · {seconds(current.duration_us)} s</p></div><div className="row">
           <Button onClick={() => { const name = window.prompt('录制名称', current.name)?.trim();if (name) rename(current.id, name) }}>重命名</Button>
-          <Button onClick={() => guard(async () => download(current.name + '.json', JSON.stringify({ ...preview, name: current.name }, null, 2)))}>导出录制</Button></div></div>
+          <Button onClick={() => guard(async () => download(current.name + '.json', JSON.stringify({ ...session, name: current.name }, null, 2)))}>导出录制</Button></div></div>
+        <p className="armed-state"><Swords size={14}/>{session.project.build.weapons[session.project.rotation.starting_weapon]} 起手 · {session.project.keymap.name}</p>
         {current.truncated.length > 0 && <p className="muted">结束时仍按住 {current.truncated.map(keyLabel).join('、')}。生成轴会补齐松开事件。</p>}
         <div className="form-grid"><NumberField label="裁剪起点" unit="ms" value={ms(from)} min={0} onValue={n => setFrom(us(n))} />
           <NumberField label="裁剪终点" unit="ms" value={ms(to)} min={0} onValue={n => setTo(us(n))} /></div>
         <Button primary onClick={() => convert(current.id, from, to)}>生成可编辑轴</Button>
-        <p className="muted">{fmt(current.count)} 个事件 · {current.motion ? '已录制位移' : '键盘、鼠标键与滚轮'} · {String(preview.environment.width ?? '—')} × {String(preview.environment.height ?? '—')}，{String(preview.environment.dpi ?? '—')} DPI</p>
-        <div className="table-scroll raw"><table><thead><tr><th>时刻 ms</th><th>顺位</th><th>设备</th><th>事件</th><th>键码</th><th>备注</th></tr></thead>
-          <tbody>{preview.raw.slice(0, 300).map(a => <tr key={a.order}><td>{fmt(ms(a.at_us))}</td><td>{a.order}</td><td>{a.device === 'keyboard' ? '键盘' : '鼠标'}</td>
-            <td>{a.op}</td><td>{keyLabel(a.code)}</td><td>{a.repeat ? '系统重复' : a.op === 'move' ? `${a.dx}, ${a.dy}` : a.op === 'wheel' ? a.value : ''}</td></tr>)}</tbody></table></div>
-        {preview.raw.length > 300 && <small className="muted">显示前 300 个事件。导出 JSON 可查看完整录制。</small>}
+        <p className="muted">{fmt(current.count)} 个事件 · {current.motion ? '含鼠标视角' : '键盘、鼠标键与滚轮'} · {String(session.environment.width ?? '—')} × {String(session.environment.height ?? '—')}，{String(session.environment.dpi ?? '—')} DPI</p>
+        <div className="table-scroll raw"><table><thead><tr><th>时刻 ms</th><th>输入</th><th>键位</th><th>当前武学</th><th>备注</th></tr></thead>
+          <tbody>{session.raw.slice(0, 300).map((a, i) => {
+            const info = preview.trace[i]
+            return <tr key={a.order}><td title={`顺位 ${a.order}`}>{fmt(ms(a.at_us))}</td><td>{{ down:'按下',up:'松开',move:'视角移动',wheel:'滚轮' }[a.op]}</td>
+              <td>{a.op === 'move' ? '鼠标' : keyLabel(a.code)}</td>
+              <td className={info?.switches ? 'weapon-change' : ''}>{info && session.project.build.weapons[info.after]}</td>
+              <td>{a.repeat ? '系统重复' : info?.switches ? `换武 ×${info.switches}` : a.op === 'move' ? `${a.dx}, ${a.dy}` : a.op === 'wheel' ? a.value : ''}</td></tr>
+          })}</tbody></table></div>
+        {session.raw.length > 300 && <small className="muted">显示前 300 个事件。导出 JSON 可查看完整录制。</small>}
       </div> : <Empty>选择一段录制查看输入时序。</Empty>}
     </section>
   </div>

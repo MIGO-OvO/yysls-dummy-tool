@@ -61,7 +61,7 @@ impl Store {
             .collect()
     }
     pub fn project(&self, mut project: Project) -> Result<Project> {
-        compile(&project)?;
+        compile_draft(&project)?;
         if let Some(old) = self.get::<Project>("project", &project.id)? {
             project.created_at = old.created_at;
         } else {

@@ -1,0 +1,39 @@
+import { useEffect, useMemo, useState } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { Copy, Minus, Square, Swords, X } from 'lucide-react'
+import type { Guard } from './ipc'
+
+export function WindowBar({ guard }: { guard: Guard }) {
+  const current = useMemo(() => isTauri() ? getCurrentWindow() : null, [])
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    if (!current) return
+    let mounted = true
+    const refresh = () => guard(async () => {
+      const state = await current.isMaximized()
+      if (mounted) setMaximized(state)
+    })
+    refresh()
+    window.addEventListener('resize', refresh)
+    return () => { mounted = false; window.removeEventListener('resize', refresh) }
+  }, [current, guard])
+
+  const toggle = maximized ? '还原窗口' : '最大化'
+  return <div className="window-titlebar">
+    <div className="window-drag" data-tauri-drag-region>
+      <span className="brand-logo"><Swords size={15} strokeWidth={1.8}/></span>
+      <strong>砺衡</strong><span className="window-subtitle">燕云打桩工作台</span>
+    </div>
+    <div className="window-buttons">
+      <button type="button" title="最小化" aria-label="最小化" disabled={!current} onClick={() => guard(() => current?.minimize())}><Minus size={15}/></button>
+      <button type="button" title={toggle} aria-label={toggle} disabled={!current} onClick={() => guard(async () => {
+        if (!current) return
+        await current.toggleMaximize()
+        setMaximized(await current.isMaximized())
+      })}>{maximized ? <Copy size={13}/> : <Square size={13}/>}</button>
+      <button type="button" className="window-close" title="关闭窗口" aria-label="关闭窗口" disabled={!current}
+        onClick={() => guard(() => current?.close())}><X size={17}/></button>
+    </div>
+  </div>
+}

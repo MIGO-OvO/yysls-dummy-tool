@@ -41,6 +41,116 @@ fn each_template_compiles_and_record_conversion_is_reusable() {
         assert_eq!(compile(&generated).unwrap().events.len(), 16);
     }
 }
+
+#[test]
+fn built_in_keymaps_apply_to_every_example_and_legacy_movement_keeps_custom_keys() {
+    let [keyboard, side_buttons] = keymap_presets();
+    assert_eq!(keyboard.name, "惯用键鼠");
+    assert_eq!(side_buttons.name, "惯用侧键");
+    assert_eq!(keyboard.bindings["heavy"], ["K82"]);
+    assert_eq!(keyboard.bindings["special"], ["K192"]);
+    assert_eq!(side_buttons.bindings["parry"], ["M2"]);
+    assert_eq!(side_buttons.bindings["special"], ["K69"]);
+    assert_eq!(side_buttons.bindings["heavy"], ["M5"]);
+    assert_eq!(side_buttons.bindings["guard"], ["M4"]);
+    for mut project in presets() {
+        assert_eq!(project.keymap.bindings, keyboard.bindings);
+        for keymap in keymap_presets() {
+            project.keymap = keymap.clone();
+            assert!(!compile(&project).unwrap().events.is_empty());
+            assert_eq!(keymap.bindings["switch"], ["K9"]);
+            assert_eq!(keymap.bindings["switch_scroll"], ["WheelDown"]);
+        }
+    }
+    let old: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    let mut keymap = old.project.keymap;
+    keymap
+        .bindings
+        .insert("move_forward".into(), vec!["K38".into()]);
+    keymap.fill_recording_bindings();
+    assert_eq!(keymap.bindings["move_forward"], ["K38"]);
+    assert_eq!(keymap.bindings["move_left"], ["K65"]);
+    assert_eq!(keymap.bindings["move_back"], ["K83"]);
+    assert_eq!(keymap.bindings["move_right"], ["K68"]);
+    assert_eq!(keymap.bindings["switch_scroll"], ["WheelDown"]);
+    assert_eq!(keymap.bindings["special"], ["K69"]);
+}
+
+#[test]
+fn walks_and_camera_motion_keep_exact_events_while_only_switch_inputs_change_weapon() {
+    use yysls_dummy_tool::recording::{mark_raw, weapon_trace};
+    let mut session: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    session.project.keymap = keymap_presets()[0].clone();
+    session.project.rotation.starting_weapon = 1;
+    let mut events = vec![
+        Atom::key(100_000, 1, Op::Down, "K87"),
+        Atom::key(110_000, 2, Op::Down, "K68"),
+        Atom::key(120_000, 3, Op::Down, "K87"),
+        Atom::key(140_000, 4, Op::Down, "K81"),
+        Atom::key(156_000, 5, Op::Up, "K81"),
+        Atom::key(165_000, 6, Op::Wheel, "WheelUp"),
+        Atom::key(175_000, 7, Op::Move, "Move"),
+        Atom::key(178_000, 8, Op::Move, "Move"),
+        Atom::key(200_000, 9, Op::Wheel, "WheelDown"),
+        Atom::key(201_000, 10, Op::Wheel, "WheelDown"),
+        Atom::key(230_000, 11, Op::Down, "K81"),
+        Atom::key(240_000, 12, Op::Up, "K81"),
+        Atom::key(260_000, 13, Op::Down, "K9"),
+        Atom::key(270_000, 14, Op::Down, "K9"),
+        Atom::key(280_000, 15, Op::Up, "K9"),
+        Atom::key(290_000, 16, Op::Up, "K68"),
+        Atom::key(320_000, 17, Op::Up, "K87"),
+    ];
+    events[5].value = 120;
+    events[6].dx = 7;
+    events[7].dy = -3;
+    events[8].value = -60;
+    events[9].value = -60;
+    (session.raw, session.truncated) = mark_raw(events);
+    let trace = weapon_trace(&session, session.raw.len());
+    assert_eq!(trace.iter().filter(|w| w.switches > 0).count(), 2);
+    assert_eq!(trace[5].after, 1);
+    assert_eq!(trace[9].after, 0);
+    assert_eq!(trace[12].after, 1);
+    assert_eq!(trace[13].after, 1);
+    let axis = convert(&session, 0, 350_000).unwrap();
+    let nodes = &axis.rotation.nodes;
+    assert!(nodes
+        .iter()
+        .any(|n| n.action == "move_forward" && n.duration_us == 220_000));
+    assert!(nodes
+        .iter()
+        .any(|n| n.action == "move_right" && n.duration_us == 180_000));
+    assert!(nodes
+        .iter()
+        .any(|n| n.label == "燃此魂" && n.weapon == Some(1)));
+    assert!(nodes
+        .iter()
+        .any(|n| n.label == "白刃杀将" && n.weapon == Some(0)));
+    assert!(nodes.iter().any(|n| n.label == "滚轮切换 → 斩雪刀法"));
+    assert!(nodes.iter().any(|n| n.label == "易武技 → 十方破阵"));
+    assert!(nodes
+        .iter()
+        .any(|n| n.label == "鼠标位移" && n.atoms.len() == 2 && n.duration_us == 3_000));
+    let expected: Vec<_> = session
+        .raw
+        .iter()
+        .filter(|r| !r.repeat)
+        .map(|r| r.input.clone())
+        .collect();
+    assert_eq!(compile(&axis).unwrap().events, expected);
+    let cropped = convert(&session, 220_000, 350_000).unwrap();
+    assert_eq!(cropped.rotation.starting_weapon, 0);
+    let cropped_after_swap = convert(&session, 275_000, 350_000).unwrap();
+    assert_eq!(cropped_after_swap.rotation.starting_weapon, 1);
+    assert!(compile(&cropped_after_swap)
+        .unwrap()
+        .events
+        .iter()
+        .all(|event| event.code != "K9"));
+}
 #[test]
 fn recording_roundtrip_through_sqlite_preserves_input_and_order() {
     let session: RecordingSession =
@@ -97,6 +207,24 @@ fn loops_preserve_release_before_next_press_and_layout_is_inert() {
     assert_eq!(pair, [Op::Up, Op::Down]);
     p.rotation.nodes[0].next = None;
     assert!(compile(&p).unwrap_err().contains("连线"));
+}
+
+#[test]
+fn disconnected_axes_can_be_saved_but_must_be_reconnected_to_execute() {
+    let mut project = presets().remove(0);
+    let expected = compile(&project).unwrap();
+    project.rotation.nodes[2].next = None;
+    assert!(compile(&project).unwrap_err().contains("连线已断开"));
+    let (file, db) = setup();
+    db.project(project.clone()).unwrap();
+    drop(db);
+    let db = Store::open(&file).unwrap();
+    let mut reopened: Project = db.get("project", &project.id).unwrap().unwrap();
+    assert_eq!(reopened.rotation.nodes[2].next, None);
+    link(&mut reopened.rotation.nodes);
+    assert_eq!(compile(&reopened).unwrap().events, expected.events);
+    drop(db);
+    fs::remove_file(file).unwrap();
 }
 struct Receiver<'a> {
     held: HashSet<String>,

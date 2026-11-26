@@ -24,7 +24,8 @@ try {
   page.on('pageerror',e=>errors.push(e.message))
   await page.addInitScript(({ presets,recording })=>{
     const mock={
-      presets, projects:JSON.parse(sessionStorage.getItem('qa-projects') || '[]'), tasks:[], runs:[], controls:{record:8,stop:9},warning:'',active:null,armed:false,
+      presets, projects:JSON.parse(sessionStorage.getItem('qa-projects') || '[]'), tasks:[], runs:[],
+      controls:{record:8,stop:9,test_start:10,test_stop:11},warning:'',active:null,armed_weapon:null,armed_test:null,
       recordings:[{ id:recording.id,name:recording.name,build:recording.project.build.name,created_at:recording.created_at,
         duration_us:recording.duration_us,reason:recording.reason,truncated:recording.truncated,count:recording.raw.length,motion:true }],
     }
@@ -33,14 +34,20 @@ try {
     const callbacks=new Map()
     let uid=0
     let detail
+    let maximized=false
     const emit=(name,payload)=>{
       for (const callback of listeners.get(name)??[]) callbacks.get(callback)?.({event:name,id:callback,payload})
     }
     window.__wbqa=mock
+    window.isTauri=true
     window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
     window.__TAURI_INTERNALS__={
+      metadata:{currentWindow:{label:'main'}},
       transformCallback(fn){ callbacks.set(++uid,fn);return uid },
       async invoke(cmd,args={}){
+        if (cmd==='plugin:window|is_maximized')return maximized
+        if (cmd==='plugin:window|toggle_maximize'){maximized=!maximized;return null}
+        if (['plugin:window|minimize','plugin:window|close'].includes(cmd)){mock.lastWindowCommand=cmd;return null}
         if (cmd==='plugin:event|listen'){
           listeners.set(args.event,[...(listeners.get(args.event)??[]),args.handler])
           return args.handler
@@ -54,7 +61,15 @@ try {
           sessionStorage.setItem('qa-projects',JSON.stringify(mock.projects))
           return cloned(args.project)
         }
-        if (cmd==='recording_detail')return cloned(recording)
+        if (cmd==='arm_record' || cmd==='start_record'){
+          mock.lastRecordRequest=cloned(args.request)
+          mock.armed_weapon=args.request.project.build.weapons[args.request.project.rotation.starting_weapon]
+          return null
+        }
+        if (cmd==='recording_detail'){
+          const trace=recording.raw.map((_,i)=>({before:i>6 ? 1:0,after:i>=6 ? 1:0,switches:i===6 ? 1:0}))
+          return { recording:cloned(recording),trace }
+        }
         if (cmd==='convert_recording'){
           const draft=cloned(recording.project)
           draft.id='converted-sample'
@@ -63,7 +78,14 @@ try {
           return draft
         }
         if (cmd==='save_task'){mock.tasks.unshift(cloned(args.task));return cloned(args.task)}
+        if (cmd==='arm_play'){
+          mock.armed_test={project:args.request.variant.project.name,target:args.request.target.title}
+          mock.armedPlayRequest=cloned(args.request)
+          return null
+        }
+        if (cmd==='disarm_play'){mock.armed_test=null;return null}
         if (cmd==='start_play'){
+          mock.armed_test=null
           const task=mock.tasks.find(t=>t.id===args.request.task_id)
           detail={ id:'test-run',task_id:task?.id??null,round:0,group:'A',created_at:'2026-11-27T00:00:00Z',
             target:args.request.target,snapshot:args.request.variant,protocol:args.request.protocol,
@@ -87,10 +109,22 @@ try {
   },{presets,recording})
   await page.goto('http://127.0.0.1:' + port)
   await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
+  assert.equal(await page.locator('[data-tauri-drag-region]').count(),1)
+  await page.getByRole('button',{name:'最大化',exact:true}).click()
+  await page.getByRole('button',{name:'还原窗口',exact:true}).click()
+  await page.getByRole('button',{name:'最小化',exact:true}).click()
+  await page.waitForFunction(()=>window.__wbqa.lastWindowCommand==='plugin:window|minimize')
+  await page.getByRole('button',{name:'关闭窗口',exact:true}).click()
+  await page.waitForFunction(()=>window.__wbqa.lastWindowCommand==='plugin:window|close')
+  await page.mouse.move(18,160)
   await page.locator('.react-flow__node').first().waitFor()
   await page.getByLabel('按住时长',{exact:true}).waitFor()
   assert.equal(await page.getByLabel('按住时长',{exact:true}).inputValue(),'950')
   await page.screenshot({path:output+'/editor.png'})
+  await page.setViewportSize({width:1040,height:680})
+  await page.getByRole('button',{name:'关闭窗口',exact:true}).waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+  await page.setViewportSize({width:1440,height:860})
   const setNum=async(label,value)=>{
     const field=page.getByLabel(label,{exact:true})
     await field.fill(value);await field.press('Enter')
@@ -101,15 +135,76 @@ try {
   await page.getByRole('button',{name:'保存方案',exact:true}).click()
   await page.getByText('方案已保存',{exact:true}).waitFor()
   const before=await page.evaluate(()=>JSON.stringify(window.__wbqa.projects[0].rotation.nodes))
-  await page.getByRole('button',{name:'重新整理布局',exact:true}).click()
+  await page.getByRole('button',{name:'自动排版',exact:true}).click()
   await page.getByRole('button',{name:'保存方案',exact:true}).click()
   await page.getByText('方案已保存',{exact:true}).waitFor()
   await page.waitForFunction(()=>window.__wbqa.projects[0].rotation.layout.positions.charge.y !== 232)
   assert.equal(await page.evaluate(()=>JSON.stringify(window.__wbqa.projects[0].rotation.nodes)),before)
+  const node = id => page.locator(`.react-flow__node[data-id="${id}"]`)
+  const edge = id => page.locator(`.react-flow__edge[data-id="${id}"]`)
+  await node('fly').click()
+  await node('slash').click({ modifiers:['Control'] })
+  await page.getByRole('heading',{name:'批量设置 · 2 个节点'}).waitFor()
+  await page.getByLabel('批量按住 / 等待时长',{exact:true}).fill('125')
+  await page.getByLabel('批量动作间隔',{exact:true}).fill('600')
+  await page.getByRole('button',{name:'应用到所选节点'}).click()
+  await page.getByRole('button',{name:'保存方案',exact:true}).click()
+  await page.waitForFunction(()=>window.__wbqa.projects[0].rotation.nodes.find(n=>n.id==='fly').duration_us===125_000)
+  const timings = await page.evaluate(()=>window.__wbqa.projects[0].rotation.nodes.slice(1,3).map(n=>[n.start_us,n.duration_us]))
+  assert.deepEqual(timings,[[240_000,125_000],[965_000,125_000]])
+  const middle = await edge('fly/slash').locator('.react-flow__edge-interaction').evaluate(path=>{
+    const point = path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM())
+    return { x:point.x,y:point.y }
+  })
+  await page.mouse.click(middle.x,middle.y)
+  await page.getByRole('button',{name:'删除所选连线'}).waitFor()
+  assert.ok(await page.getByRole('button',{name:'删除所选连线'}).isEnabled())
+  await page.keyboard.press('Delete')
+  await page.getByText('1 处待连接',{exact:true}).waitFor()
+  assert.equal(await edge('fly/slash').count(),0)
+  const dragBetween = async (from,to) => {
+    const a=await from.boundingBox()
+    const b=await to.boundingBox()
+    assert.ok(a && b)
+    await page.mouse.move(a.x+a.width/2,a.y+a.height/2)
+    await page.mouse.down()
+    await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:12})
+    await page.mouse.up()
+  }
+  await dragBetween(node('fly').locator('.react-flow__handle.source'),node('slash').locator('.react-flow__handle.target'))
+  await edge('fly/slash').waitFor()
+  await dragBetween(edge('fly/slash').locator('.react-flow__edgeupdater-target'),node('breath').locator('.react-flow__handle.target'))
+  await edge('fly/breath').waitFor()
+  await page.getByRole('button',{name:'撤销',exact:true}).click()
+  await edge('fly/slash').waitFor()
   const nav=page.getByRole('navigation')
+  await nav.getByRole('button',{name:'键位与流派'}).click()
+  await page.getByRole('button',{name:'惯用侧键',exact:true}).click()
+  assert.equal(await page.getByRole('button',{name:'惯用侧键',exact:true}).getAttribute('aria-pressed'),'true')
+  assert.equal(await page.getByRole('textbox',{name:'卸势',exact:true}).inputValue(),'RMB')
+  assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'Mouse5')
+  assert.equal(await page.getByRole('textbox',{name:'滚轮切换武器',exact:true}).inputValue(),'WheelDown')
+  await page.getByRole('button',{name:'惯用键鼠',exact:true}).click()
+  await page.waitForFunction(()=>document.querySelector('input[aria-label="重击"]')?.value==='R')
+  assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'R')
+  assert.equal(await page.getByRole('textbox',{name:'特殊技',exact:true}).inputValue(),'~')
   await nav.getByRole('button',{name:'手打录制'}).click()
+  const recordingPage=page.locator('.records')
+  await recordingPage.getByLabel('目标窗口',{exact:true}).selectOption('101')
+  await recordingPage.getByLabel('本次起手武学',{exact:true}).selectOption('1')
+  await recordingPage.getByLabel('同时录制鼠标视角',{exact:true}).check()
+  await recordingPage.getByRole('button',{name:/准备 F8/}).click()
+  await page.getByText('热键已准备 · 十方破阵 起手',{exact:true}).waitFor()
+  assert.deepEqual(await page.evaluate(()=>{
+    const {project,motion}=window.__wbqa.lastRecordRequest
+    return [project.rotation.starting_weapon,project.keymap.bindings.move_forward,motion]
+  }),[1,['K87'],true])
+  await recordingPage.getByRole('button',{name:'倒计时录制',exact:true}).click()
+  assert.equal(await page.evaluate(()=>window.__wbqa.lastRecordRequest.project.rotation.starting_weapon),1)
   await page.getByRole('button',{name:/蓄力与快速连点样例/}).click()
   await page.getByText('系统重复',{exact:true}).waitFor()
+  await page.getByRole('cell',{name:'换武 ×1',exact:true}).waitFor()
+  await page.screenshot({path:output+'/recording.png'})
   await page.getByRole('button',{name:'生成可编辑轴'}).click()
   await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
   await page.getByRole('button',{name:'保存方案',exact:true}).click()
@@ -119,6 +214,15 @@ try {
   await page.getByRole('button',{name:'A/B 交替'}).click()
   await page.getByRole('button',{name:'保存任务快照'}).click()
   await page.getByText('下一轮 A · 装备 A · 裂石·钧').waitFor()
+  await page.getByLabel('装备与准备状态已就绪').check()
+  await page.getByRole('button',{name:'准备 F10 启动',exact:true}).click()
+  await page.getByText(/已准备 · 录制副本/).waitFor()
+  assert.ok(await page.evaluate(()=>window.__wbqa.armedPlayRequest.task_id))
+  const disarm = page.getByRole('button',{name:'取消准备',exact:true})
+  await disarm.scrollIntoViewIfNeeded()
+  await page.screenshot({path:output+'/test.png'})
+  await disarm.click()
+  await disarm.waitFor({state:'detached'})
   await page.getByLabel('装备与准备状态已就绪').check()
   await page.getByRole('button',{name:'开始下一轮'}).click()
   await page.getByRole('heading',{name:'轮次结算'}).waitFor()
@@ -133,7 +237,7 @@ try {
   await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
   assert.equal(await page.getByLabel('打开方案').inputValue(),'converted-sample')
   assert.deepEqual(errors,[])
-  console.log('Headless Edge UI passed: editor, layout, recording preview, A/B, settlement, reload.')
+  console.log('Headless Edge UI passed: title bar, presets, batch timing, delete/reconnect edges, recording, test arming, A/B, settlement, reload.')
 } finally {
   await browser?.close()
   server.kill()
