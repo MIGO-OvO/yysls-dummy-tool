@@ -49,6 +49,7 @@ export interface Project {
   updated_at: string
   build: BuildPreset
   keymap: Keymap
+  keymap_profiles?: { active: string; inactive: Record<string, Keymap> }
   rotation: Rotation
 }
 export interface Target { hwnd: number; pid: number; title: string }
@@ -83,14 +84,15 @@ export interface Task {
   id: string; schema_version: number; name: string; created_at: string; updated_at: string
   a: Variant; b: Variant | null; protocol: Protocol; rounds: number; interval_ms: number
 }
-export interface PlayRequest { variant: Variant; protocol: Protocol; target: Target; delay_ms: number; task_id?: string; repeat_run?: string }
+export interface PlayRequest { variant: Variant; protocol: Protocol; target: Target; delay_ms: number; capture_delay_ms: number; task_id?: string }
 export interface Metrics { p50_us: number; p95_us: number; max_us: number; drift_us: number }
 export interface Sent { planned_us: number; actual_us: number; error_us: number; op: Op; code: string }
 export interface Report { reason: string; elapsed_us: number; events: Sent[]; cleanup: string[]; metrics: Metrics }
 export interface Region { x: number; y: number; width: number; height: number; dpi: number; scale: number; language: string }
 export interface OcrRead { text: string; engine_language: string; region: Region; damage: number | null; dps: number | null; duration_us: number | null }
-export interface ImageInfo { id: string; width: number; height: number; dpi: number; source: string; created_at: string }
+export interface ImageInfo { id: string; width: number; height: number; dpi: number; source: string; created_at: string; run_id?: string }
 export interface Evidence { info: ImageInfo; url: string }
+export interface ImageSummary { info: ImageInfo; bytes: number; reading: { ocr: OcrRead | null; error: string | null } }
 export interface Settlement {
   damage: number | null; dps: number | null; duration_us: number | null; timing_note: string; image_id: string | null; ocr: OcrRead | null
   observation: string; exclusion: string; include_outside_tolerance: boolean
@@ -99,12 +101,12 @@ export interface TestRun {
   id: string; schema_version: number; created_at: string; updated_at: string; task_id: string | null; round: number; group: string
   target: Target; snapshot: Variant; protocol: Protocol; plan: { duration_us: number; events: Atom[] }; report: Report; settlement: Settlement | null
 }
-export interface RunSummary { run: TestRun; exclusion: string }
-export interface Stats { n: number; mean: number | null; median: number | null; min: number | null; max: number | null; target_percent: number | null }
-export interface Comparison { a: Stats; b: Stats; change: number | null; csv: string }
+export interface RunSummary { task_id: string | null; round: number }
 export interface Boot {
   presets: Project[]; projects: Project[]; recordings: RecordSummary[]; tasks: Task[]; runs: RunSummary[]
+  images: ImageSummary[]
   controls: Controls; warning: string; active: Phase['kind'] | null; armed_weapon: string | null; armed_test: ArmedTest | null
+  workspace: Record<string, unknown>
 }
-export interface Phase { kind: 'record' | 'play' | 'image'; state: 'countdown' | 'active'; elapsed_us: number; count: number }
-export interface Completion { kind: Phase['kind']; id?: string; error?: string }
+export interface Phase { kind: 'record' | 'play' | 'image'; state: 'countdown' | 'active' | 'capture'; elapsed_us: number; count: number }
+export interface Completion { kind: Phase['kind']; id?: string; error?: string; image_id?: string | null; capture_error?: string | null }

@@ -1,4 +1,9 @@
-use crate::{model::*, recording::RecordingSession, results::*, screenshot::ImageInfo};
+use crate::{
+    model::*,
+    recording::RecordingSession,
+    results::*,
+    screenshot::{ImageInfo, ImageSummary},
+};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{de::DeserializeOwned, Serialize};
 use std::path::Path;
@@ -60,8 +65,24 @@ impl Store {
         rows.map(|row| serde_json::from_str(&row.map_err(err)?).map_err(err))
             .collect()
     }
+    pub fn workspace(&self) -> Result<serde_json::Map<String, serde_json::Value>> {
+        let mut query = self
+            .0
+            .prepare("SELECT id,body FROM entries WHERE kind='workspace_v1'")
+            .map_err(err)?;
+        let rows = query
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(err)?;
+        rows.map(|row| {
+            let (key, body) = row.map_err(err)?;
+            Ok((key, serde_json::from_str(&body).map_err(err)?))
+        })
+        .collect()
+    }
     pub fn project(&self, mut project: Project) -> Result<Project> {
-        compile_draft(&project)?;
+        validate_editable(&project)?;
         if let Some(old) = self.get::<Project>("project", &project.id)? {
             project.created_at = old.created_at;
         } else {
@@ -94,6 +115,37 @@ impl Store {
             )
             .map_err(err)?;
         Ok(())
+    }
+    pub fn images(&self) -> Result<Vec<ImageSummary>> {
+        let mut query = self
+            .0
+            .prepare(
+                "SELECT s.info,length(s.png),e.body FROM screenshots s
+                LEFT JOIN entries e ON e.kind='image_ocr' AND e.id=s.id ORDER BY s.rowid DESC",
+            )
+            .map_err(err)?;
+        let rows = query
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u64>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(err)?;
+        rows.map(|row| {
+            let (info, bytes, body) = row.map_err(err)?;
+            Ok(ImageSummary {
+                info: serde_json::from_str(&info).map_err(err)?,
+                bytes,
+                reading: body
+                    .map(|text| serde_json::from_str(&text))
+                    .transpose()
+                    .map_err(err)?
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
     }
     pub fn image(&self, id: &str) -> Result<(ImageInfo, Vec<u8>)> {
         let (meta, png): (String, Vec<u8>) = self

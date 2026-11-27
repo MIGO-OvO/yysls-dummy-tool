@@ -9,6 +9,7 @@ import { arrange, canBatch, connectNodes, disconnect, duplicate, editBatch, edit
 import { chordLabel, common, keyCode } from './keys'
 import { Button, Empty, Field, IconButton, NumberField, fmt } from './ui'
 import type { Guard } from './ipc'
+import { useSavedState } from './workspace'
 
 type CanvasData = { step: Step; index: number; detail: string; enter: Position; exit: Position; glowing: boolean }
 type FlowStep = Node<CanvasData, 'step'>
@@ -47,12 +48,12 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
   const { nodes, layout: view } = project.rotation
   const [selected, setSelected] = useState<string[]>(() => nodes.some(n => n.id === 'charge') ? ['charge'] : [])
   const [selectedEdges, setSelectedEdges] = useState<string[]>([])
-  const [mode, setMode] = useState<Mode>('push')
-  const [weapon, setWeapon] = useState(project.rotation.starting_weapon)
-  const [filter, setFilter] = useState('')
+  const [mode, setMode] = useSavedState<Mode>('timing-mode', 'push')
+  const [weapon, setWeapon] = useSavedState(`library-weapon:${project.id}`, project.rotation.starting_weapon)
+  const [filter, setFilter] = useSavedState(`library-filter:${project.id}`, '')
   const [drag, setDrag] = useState<Record<string, { x: number; y: number }>>({})
   const [zoom, setZoom] = useState(view.viewport?.zoom ?? 1)
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useSavedState(`offset:${project.id}`, 0)
   const flow = useRef<ReactFlowInstance<FlowStep, Edge> | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const initialFit = useRef(!view.viewport)
@@ -245,14 +246,14 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
               nodeColor={n => n.selected ? '#2b6548' : '#b3a27e'} maskColor="rgba(234, 225, 207, .75)" />
           </ReactFlow>
         </div>
-        <div className="canvas-foot"><span><MousePointer2 size={12} />{edges.some(e => e.selected) ? '拖动连线端点重接 · Delete 删除' : '拖动框选 · 中键平移 · 滚轮缩放'}</span><span className="spacer" />{selected.length > 1 && <><input aria-label="片段平移毫秒" type="number" value={offset} onChange={e => setOffset(e.target.valueAsNumber || 0)} /><Button onClick={() => guard(() => update(moveFragment(nodes, selected, us(offset))))}>平移 ms</Button></>}<button className="text-button" onClick={moveCamera}>{Math.round(zoom * 100)}% · 适应画布</button></div>
+        <div className="canvas-foot"><span className="spacer" />{selected.length > 1 && <><input aria-label="片段平移毫秒" type="number" value={offset} onChange={e => setOffset(e.target.valueAsNumber || 0)} /><Button onClick={() => guard(() => update(moveFragment(nodes, selected, us(offset))))}>平移 ms</Button></>}<button className="text-button" onClick={moveCamera}>{Math.round(zoom * 100)}% · 适应画布</button></div>
       </section>
       <aside className="panel inspector">
         <div className="panel-title"><Scissors size={15} /><h2>节点参数</h2><span className="spacer" />{current && <span className="sub-count">{index + 1} / {nodes.length}</span>}</div>
         {picked.length > 1 ? <div className="inspector-scroll">
           <h3>批量设置 · {picked.length} 个节点</h3>
           {editMode}
-          <BatchTiming nodes={picked} keymap={project.keymap} mode={mode}
+          <BatchTiming projectId={project.id} nodes={picked} keymap={project.keymap} mode={mode}
             onApply={values => guard(() => update(editBatch(nodes, selected, values, mode, project.keymap)))}/>
         </div> : current ? <>
           <div className="inspector-scroll">
@@ -273,8 +274,10 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
               {['action', 'combo'].includes(current.kind) && <NumberField label="动画占用" unit="ms" value={ms(current.animation_us ?? 0)} min={0}
                 onValue={n => guard(() => update(editTime(nodes, index, 'animation', us(n), mode)))} />}
             </div>
-            {current.kind === 'combo' && <Atoms key={current.id} atoms={current.atoms ?? []} onApply={atoms => guard(() => update(setAtoms(nodes, index, atoms, mode)))} />}
-            {current.kind === 'loop' && <Loop node={current} keys={project.keymap.bindings} onApply={(body, count, gap) => guard(() => update(setLoop(nodes, index, body, count, gap, mode)))} />}
+            {current.kind === 'combo' && <Atoms key={current.id} draftKey={`atoms:${project.id}:${current.id}`} atoms={current.atoms ?? []}
+              onApply={atoms => update(setAtoms(nodes, index, atoms, mode))} />}
+            {current.kind === 'loop' && <Loop projectId={project.id} node={current} keys={project.keymap.bindings}
+              onApply={(body, count, gap) => guard(() => update(setLoop(nodes, index, body, count, gap, mode)))} />}
           </div>
           <div className="inspector-foot">
             <IconButton label="前移节点" disabled={index < 2 || index >= nodes.length - 1} onClick={() => guard(() => update(reorder(nodes, current.id, nodes[index - 1].id)))}><ArrowUp size={16} /></IconButton>
@@ -304,10 +307,10 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
   </>
 }
 
-function BatchTiming({ nodes, keymap, mode, onApply }: {
-  nodes: Step[]; keymap: Project['keymap']; mode: Mode; onApply: (changes: TimingBatch) => void
+function BatchTiming({ projectId, nodes, keymap, mode, onApply }: {
+  projectId: string; nodes: Step[]; keymap: Project['keymap']; mode: Mode; onApply: (changes: TimingBatch) => void
 }) {
-  const [values, setValues] = useState({ duration: '', gap: '', animation: '' })
+  const [values, setValues] = useSavedState(`batch:${projectId}`, { duration: '', gap: '', animation: '' })
   const fields = [['duration', '按住 / 等待时长'], ['gap', '动作间隔'], ['animation', '动画占用']] as const
   return <div className="batch-timing">
     {fields.map(([field, label]) => {
@@ -318,21 +321,21 @@ function BatchTiming({ nodes, keymap, mode, onApply }: {
           onChange={e => setValues({ ...values, [field]: e.target.value })}/><span>ms</span></div>
       </Field>
     })}
-    {mode === 'lock' && <p className="muted">锁定后续时刻时，设置间隔会反推当前时长。</p>}
     <Button primary disabled={!Object.values(values).some(Boolean)} onClick={() => onApply(Object.fromEntries(
       fields.filter(([field]) => values[field].trim()).map(([field]) => [field, us(values[field])]),
     ))}>应用到所选节点</Button>
   </div>
 }
 
-function Atoms({ atoms, onApply }: { atoms: Atom[]; onApply: (atoms: Atom[]) => void }) {
-  const [text, setText] = useState('')
+function Atoms({ draftKey, atoms, onApply }: { draftKey: string; atoms: Atom[]; onApply: (atoms: Atom[]) => void }) {
   const [error, setError] = useState('')
-  useEffect(() => setText(atoms.map(a => [
+  const base = atoms.map(a => [
     ms(a.at_us), a.order, a.op, a.code, a.op === 'wheel' ? a.value : a.op === 'move' ? `${a.dx} ${a.dy}` : '', a.repaired ? 'repaired' : '',
-  ].filter(x => x !== '').join(' ')).join('\n')), [atoms])
+  ].filter(x => x !== '').join(' ')).join('\n')
+  const [draft, setDraft] = useSavedState<{ base: string; text: string } | null>(draftKey, null)
+  const text = draft?.base === base ? draft.text : base
   return <div className="atom-editor">
-    <Field label="原子事件"><textarea rows={5} value={text} onChange={e => setText(e.target.value)} spellCheck={false} /></Field>
+    <Field label="原子事件"><textarea rows={5} value={text} onChange={e => setDraft({ base, text: e.target.value })} spellCheck={false} /></Field>
     <small>每行填写 毫秒、顺位、事件、键码。滚轮附滚动量，Move 附 dx dy。repaired 标记补齐事件。</small>
     {error && <div className="inline-error">{error}</div>}
     <Button onClick={() => {
@@ -353,7 +356,7 @@ function Atoms({ atoms, onApply }: { atoms: Atom[]; onApply: (atoms: Atom[]) => 
   </div>
 }
 
-function Loop({ node, keys, onApply }: { node: Step; keys: Record<string, string[]>; onApply: (body: Step[], count: number, gap: number) => void }) {
+function Loop({ projectId, node, keys, onApply }: { projectId: string; node: Step; keys: Record<string, string[]>; onApply: (body: Step[], count: number, gap: number) => void }) {
   const body = node.body ?? []
   const apply = (next: Step[]) => onApply(next, node.count ?? 1, node.gap_us ?? 0)
   const change = (i: number, n: Step) => apply(body.map((old, j) => j === i ? n : old))
@@ -367,7 +370,7 @@ function Loop({ node, keys, onApply }: { node: Step; keys: Record<string, string
         {Object.keys(keys).map(k => <option key={k} value={k}>{common[k] ?? k}</option>)}</select>}
       <div className="number-grid"><NumberField label="片段起点" unit="ms" min={0} value={ms(n.start_us)} onValue={v => change(i, { ...n, start_us: us(v) })} />
         {n.kind !== 'combo' && <NumberField label="片段时长" unit="ms" min={0} value={ms(n.duration_us)} onValue={v => change(i, { ...n, duration_us: us(v) })} />}</div>
-      {n.kind === 'combo' && <Atoms atoms={n.atoms ?? []} onApply={atoms => {
+      {n.kind === 'combo' && <Atoms draftKey={`atoms:${projectId}:${n.id}`} atoms={n.atoms ?? []} onApply={atoms => {
         const min = Math.min(...atoms.map(a => a.at_us))
         const max = Math.max(...atoms.map(a => a.at_us))
         if (atoms.length && min >= 0) change(i, { ...n, start_us: n.start_us + min, duration_us: max - min, atoms: atoms.map(a => ({ ...a, at_us: a.at_us - min })) })

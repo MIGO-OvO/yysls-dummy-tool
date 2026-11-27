@@ -23,7 +23,7 @@ export function WindowBar({ guard }: { guard: Guard }) {
   return <div className="window-titlebar">
     <div className="window-drag" data-tauri-drag-region>
       <span className="brand-logo"><Swords size={15} strokeWidth={1.8}/></span>
-      <strong>砺衡</strong><span className="window-subtitle">燕云打桩工作台</span>
+      <strong>砺衡</strong>
     </div>
     <div className="window-buttons">
       <button type="button" title="最小化" aria-label="最小化" disabled={!current} onClick={() => guard(() => current?.minimize())}><Minus size={15}/></button>

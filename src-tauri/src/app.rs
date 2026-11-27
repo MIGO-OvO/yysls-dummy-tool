@@ -4,7 +4,7 @@ use crate::{
     native::{self, Target},
     recording::{self, RecordingSession},
     results::*,
-    screenshot::{self, ImageInfo, Region},
+    screenshot::{self, ImageInfo, ImageReading, OcrArea, Region},
     store::{err, Store},
 };
 use base64::Engine as _;
@@ -19,7 +19,7 @@ use std::{
     },
     thread,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -91,7 +91,11 @@ impl Controls {
             keys.map(|n| format!("F{n}").parse().map_err(err));
         Ok([record?, stop?, test_start?, test_stop?])
     }
-    fn validate(&self, p: &Project, plan: &Plan) -> Result<()> {
+    fn validate(&self, p: &Project) -> Result<()> {
+        fn contains_key(step: &Step, code: &str) -> bool {
+            step.atoms.iter().any(|a| a.code == code)
+                || step.body.iter().any(|child| contains_key(child, code))
+        }
         for n in self.codes() {
             let c = format!("K{n}");
             if p.keymap
@@ -100,7 +104,7 @@ impl Controls {
                 .flatten()
                 .chain(&p.keymap.extra)
                 .any(|b| b == &c)
-                || plan.events.iter().any(|e| e.code == c)
+                || p.rotation.nodes.iter().any(|step| contains_key(step, &c))
             {
                 return Err(format!("F{} 与当前键位或轴事件冲突", n - 111));
             }
@@ -121,14 +125,19 @@ pub struct PlayRequest {
     pub protocol: Protocol,
     pub target: Target,
     pub delay_ms: u64,
+    #[serde(default = "capture_delay")]
+    pub capture_delay_ms: u64,
     pub task_id: Option<String>,
-    pub repeat_run: Option<String>,
+}
+fn capture_delay() -> u64 {
+    1_200
 }
 struct PreparedPlay {
     variant: Variant,
     protocol: Protocol,
     target: Target,
     delay_ms: u64,
+    capture_delay_ms: u64,
     task_id: Option<String>,
     round: u32,
     group: String,
@@ -152,10 +161,15 @@ fn phase(app: &AppHandle, kind: &str, state: &str, elapsed_us: i64, count: usize
         json!({"kind":kind,"state":state,"elapsed_us":elapsed_us,"count":count}),
     );
 }
-fn done(app: &AppHandle, kind: &str, result: Result<String>) {
+fn done(app: &AppHandle, kind: &str, result: Result<String>, capture: Option<Result<String>>) {
     app.state::<AppState>().runtime.lock().unwrap().active = None;
+    let (image_id, capture_error) = match capture {
+        Some(Ok(id)) => (Some(id), None),
+        Some(Err(error)) => (None, Some(error)),
+        None => (None, None),
+    };
     let payload = match result {
-        Ok(id) => json!({"kind":kind,"id":id}),
+        Ok(id) => json!({"kind":kind,"id":id,"image_id":image_id,"capture_error":capture_error}),
         Err(error) => json!({"kind":kind,"error":error}),
     };
     let _ = app.emit("operation", payload);
@@ -202,22 +216,26 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
         Ok(json!({"id":s.id,"name":name,"created_at":s.created_at,"duration_us":s.duration_us,"reason":s.reason,
             "count":s.raw.len(),"truncated":s.truncated,"motion":s.motion,"build":s.project.build.name}))
     }).collect::<Result<Vec<_>>>()?;
-    let mut runs = db.list::<TestRun>("run")?;
+    let runs = db.list::<TestRun>("run")?;
+    let mut images = db.images()?;
+    for image in &mut images {
+        if image.reading.ocr.is_none() && image.reading.error.is_none() {
+            image.reading.ocr = runs
+                .iter()
+                .filter_map(|run| run.settlement.as_ref())
+                .find(|s| s.image_id.as_ref() == Some(&image.info.id))
+                .and_then(|s| s.ocr.clone());
+        }
+    }
     let runs: Vec<_> = runs
-        .iter_mut()
-        .map(|r| {
-            let reason = r.exclusion();
-            r.report.events.clear();
-            r.plan.events.clear();
-            r.snapshot.project.rotation.nodes.clear();
-            r.snapshot.project.rotation.layout = Layout::default();
-            json!({"run":r,"exclusion":reason})
-        })
+        .iter()
+        .map(|r| json!({"task_id":r.task_id,"round":r.round}))
         .collect();
     Ok(
         json!({"presets":presets(),"projects":db.list::<Project>("project")?,"recordings":records,
         "tasks":db.list::<Task>("task")?,"runs":runs,"controls":controls,"warning":warning,
-        "active":active,"armed_weapon":armed_weapon,"armed_test":armed_test}),
+        "active":active,"armed_weapon":armed_weapon,"armed_test":armed_test,"images":images,
+        "workspace":db.workspace()?}),
     )
 }
 #[tauri::command]
@@ -234,14 +252,35 @@ fn save_project(state: State<AppState>, project: Project) -> Result<Project> {
     state.db.lock().map_err(err)?.project(project)
 }
 #[tauri::command]
+fn save_workspace(state: State<AppState>, key: String, value: Value) -> Result<()> {
+    state
+        .db
+        .lock()
+        .map_err(err)?
+        .put("workspace_v1", &key, &value)
+}
+#[tauri::command]
+fn finish_close(window: WebviewWindow, state: State<AppState>) -> Result<()> {
+    let mut rt = state.runtime.lock().map_err(err)?;
+    if let Some((_, flag)) = &rt.active {
+        flag.store(true, Ordering::Release);
+        return Err("正在停止本轮操作，结束后即可关闭".into());
+    }
+    rt.armed = None;
+    rt.armed_play = None;
+    drop(rt);
+    window.destroy().map_err(err)
+}
+#[tauri::command]
 fn set_controls(
     app: AppHandle,
     state: State<AppState>,
     controls: Controls,
     project: Project,
-) -> Result<()> {
+) -> Result<String> {
     let shortcuts = controls.shortcuts()?;
-    controls.validate(&project, &compile_draft(&project)?)?;
+    validate_editable(&project)?;
+    controls.validate(&project)?;
     let mut rt = state.runtime.lock().map_err(err)?;
     if rt.active.is_some() {
         return Err("请在空闲时修改快捷键".into());
@@ -260,21 +299,29 @@ fn set_controls(
             registered.push(s);
         }
     }
-    for s in old {
-        if !shortcuts.contains(&s) && mgr.is_registered(s) {
-            mgr.unregister(s).map_err(err)?;
-        }
-    }
-    state
+    let stored = state
         .db
         .lock()
-        .map_err(err)?
-        .put("settings", "controls", &controls)?;
+        .map_err(err)
+        .and_then(|db| db.put("settings", "controls", &controls));
+    if let Err(error) = stored {
+        for new in registered {
+            let _ = mgr.unregister(new);
+        }
+        return Err(error);
+    }
     rt.controls = controls;
     rt.armed = None;
     rt.armed_play = None;
     rt.warning.clear();
-    Ok(())
+    for s in old {
+        if !shortcuts.contains(&s) && mgr.is_registered(s) {
+            if let Err(e) = mgr.unregister(s) {
+                rt.warning = format!("旧快捷键释放失败，{e}");
+            }
+        }
+    }
+    Ok(rt.warning.clone())
 }
 #[tauri::command]
 fn arm_record(state: State<AppState>, request: RecordRequest) -> Result<()> {
@@ -285,8 +332,8 @@ fn arm_record(state: State<AppState>, request: RecordRequest) -> Result<()> {
         return Err("请在空闲时设置录制".into());
     }
     check_target(&request.target, request.delay_ms)?;
-    rt.controls
-        .validate(&request.project, &compile_draft(&request.project)?)?;
+    compile_draft(&request.project)?;
+    rt.controls.validate(&request.project)?;
     rt.armed = Some(request);
     Ok(())
 }
@@ -301,8 +348,8 @@ fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
         .ok_or("请先在录制页准备录制")?;
     request.project.keymap.fill_recording_bindings();
     check_target(&request.target, request.delay_ms)?;
-    rt.controls
-        .validate(&request.project, &compile_draft(&request.project)?)?;
+    compile_draft(&request.project)?;
+    rt.controls.validate(&request.project)?;
     let codes = rt.controls.codes();
     let cancel = begin(&mut rt, "record")?;
     rt.armed = Some(request.clone());
@@ -352,7 +399,7 @@ fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
             )?;
             Ok(record.id)
         })();
-        done(&app, "record", result);
+        done(&app, "record", result, None);
     });
     Ok(())
 }
@@ -442,6 +489,9 @@ fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<
         return Err("请先完成当前录制、回放或截图".into());
     }
     check_target(&request.target, request.delay_ms)?;
+    if request.capture_delay_ms > 60_000 {
+        return Err("结算截图延时最长 60 秒".into());
+    }
     let (variant, protocol, task_id, round, group) = {
         let db = state.db.lock().map_err(err)?;
         if let Some(id) = request.task_id {
@@ -457,9 +507,6 @@ fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<
                 return Err("本任务轮次已完成".into());
             }
             if let Some(last) = runs.last() {
-                if last.settlement.is_none() && last.report.reason == "完成" {
-                    return Err("请先确认上轮结算或标为排除".into());
-                }
                 let since = chrono::DateTime::parse_from_rfc3339(&last.updated_at)
                     .map_err(err)?
                     .with_timezone(&chrono::Utc);
@@ -477,9 +524,6 @@ fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<
             }
             let (group, v) = task.variant(round);
             (v.clone(), task.protocol, Some(id), round, group.to_string())
-        } else if let Some(run_id) = request.repeat_run {
-            let r: TestRun = db.get("run", &run_id)?.ok_or("找不到待重测轮次")?;
-            (r.snapshot, r.protocol, None, 0, "A".into())
         } else {
             (request.variant, request.protocol, None, 0, "A".into())
         }
@@ -490,7 +534,7 @@ fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<
     if plan.events.is_empty() {
         return Err("轴内没有可执行输入".into());
     }
-    rt.controls.validate(&variant.project, &plan)?;
+    rt.controls.validate(&variant.project)?;
     if plan.duration_us > protocol.duration_us {
         return Err("测试时长短于轴的结束时刻".into());
     }
@@ -500,6 +544,7 @@ fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<
         protocol,
         target: request.target,
         delay_ms: request.delay_ms,
+        capture_delay_ms: request.capture_delay_ms,
         task_id,
         round,
         group,
@@ -531,6 +576,7 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
         protocol,
         target,
         delay_ms,
+        capture_delay_ms,
         task_id,
         round,
         group,
@@ -539,6 +585,7 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
     thread::spawn(move || {
         phase(&app, "play", "countdown", delay_ms as i64 * 1000, 0);
         let run_id = id();
+        let mut image = None;
         let result = (|| -> Result<String> {
             engine::countdown(delay_ms, &cancel)?;
             if !target.focused() {
@@ -572,9 +619,18 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
                 .lock()
                 .map_err(err)?
                 .insert("run", &run.id, &run)?;
+            if run.report.reason == "完成" {
+                phase(&app, "play", "capture", capture_delay_ms as i64 * 1000, 0);
+                image = Some(engine::countdown(capture_delay_ms, &cancel).and_then(|_| {
+                    let (mut info, png) = screenshot::capture(&run.target)?;
+                    info.run_id = Some(run_id.clone());
+                    store_image(&app, &info, &png)?;
+                    Ok(info.id)
+                }));
+            }
             Ok(run_id)
         })();
-        done(&app, "play", result);
+        done(&app, "play", result, image);
     });
     Ok(())
 }
@@ -591,58 +647,6 @@ fn save_task(state: State<AppState>, mut task: Task) -> Result<Task> {
     Ok(task)
 }
 #[tauri::command]
-fn run_detail(state: State<AppState>, id: String) -> Result<TestRun> {
-    state
-        .db
-        .lock()
-        .map_err(err)?
-        .get("run", &id)?
-        .ok_or_else(|| "找不到测试轮次".into())
-}
-#[tauri::command]
-fn save_settlement(state: State<AppState>, id: String, settlement: Settlement) -> Result<TestRun> {
-    state.db.lock().map_err(err)?.update_result(&id, settlement)
-}
-#[tauri::command]
-fn compare(
-    state: State<AppState>,
-    task_id: Option<String>,
-    run_id: Option<String>,
-) -> Result<Value> {
-    let db = state.db.lock().map_err(err)?;
-    let mut runs: Vec<TestRun> = db.list("run")?;
-    if let Some(id) = &task_id {
-        runs.retain(|r| r.task_id.as_ref() == Some(id));
-    } else {
-        runs.retain(|r| run_id.as_ref() == Some(&r.id));
-    }
-    runs.sort_by_key(|r| r.round);
-    let a = statistics(
-        &runs,
-        if task_id.is_none() {
-            runs.first().map_or("A", |r| r.group.as_str())
-        } else {
-            "A"
-        },
-        runs.iter()
-            .find(|r| task_id.is_none() || r.group == "A")
-            .and_then(|r| r.snapshot.baseline.as_ref()),
-    );
-    let b = statistics(
-        &runs,
-        "B",
-        runs.iter()
-            .find(|r| r.group == "B")
-            .and_then(|r| r.snapshot.baseline.as_ref()),
-    );
-    let change = a
-        .mean
-        .zip(b.mean)
-        .filter(|(a, _)| *a > 0.)
-        .map(|(a, b)| (b / a - 1.) * 100.);
-    Ok(json!({"a":a,"b":b,"change":change,"csv":csv(&runs)}))
-}
-#[tauri::command]
 fn capture_image(
     app: AppHandle,
     state: State<AppState>,
@@ -656,26 +660,38 @@ fn capture_image(
         let result = (|| -> Result<String> {
             engine::countdown(delay_ms, &cancel)?;
             let (info, png) = screenshot::capture(&target)?;
-            app.state::<AppState>()
-                .db
-                .lock()
-                .map_err(err)?
-                .add_image(&info, &png)?;
+            store_image(&app, &info, &png)?;
             Ok(info.id)
         })();
-        done(&app, "image", result);
+        done(&app, "image", result, None);
     });
     Ok(())
+}
+fn store_image(app: &AppHandle, info: &ImageInfo, png: &[u8]) -> Result<()> {
+    let state = app.state::<AppState>();
+    let area = {
+        let db = state.db.lock().map_err(err)?;
+        db.add_image(info, png)?;
+        db.get("settings", "ocr_area")?
+    };
+    let reading = match screenshot::recognize(png, Region::for_image(info, area)) {
+        Ok(ocr) => ImageReading {
+            ocr: Some(ocr),
+            error: None,
+        },
+        Err(error) => ImageReading {
+            ocr: None,
+            error: Some(error),
+        },
+    };
+    let db = state.db.lock().map_err(err)?;
+    db.put("image_ocr", &info.id, &reading)
 }
 #[tauri::command]
 async fn import_image(app: AppHandle, path: PathBuf, dpi: u32) -> Result<ImageInfo> {
     tauri::async_runtime::spawn_blocking(move || {
         let (info, png) = screenshot::import(&path, dpi)?;
-        app.state::<AppState>()
-            .db
-            .lock()
-            .map_err(err)?
-            .add_image(&info, &png)?;
+        store_image(&app, &info, &png)?;
         Ok(info)
     })
     .await
@@ -689,10 +705,36 @@ fn load_image(state: State<AppState>, id: String) -> Result<Value> {
     )
 }
 #[tauri::command]
-async fn recognize_image(app: AppHandle, id: String, region: Region) -> Result<OcrRead> {
+async fn recognize_image(app: AppHandle, id: String, region: Option<Region>) -> Result<OcrRead> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (_, png) = app.state::<AppState>().db.lock().map_err(err)?.image(&id)?;
-        screenshot::recognize(&png, region)
+        let state = app.state::<AppState>();
+        let (info, png) = state.db.lock().map_err(err)?.image(&id)?;
+        let selected = region.is_some();
+        let ocr = screenshot::recognize(
+            &png,
+            region.unwrap_or_else(|| Region::for_image(&info, None)),
+        )?;
+        let db = state.db.lock().map_err(err)?;
+        db.put(
+            "image_ocr",
+            &id,
+            &ImageReading {
+                ocr: Some(ocr.clone()),
+                error: None,
+            },
+        )?;
+        if selected {
+            db.put(
+                "settings",
+                "ocr_area",
+                &OcrArea {
+                    width: info.width,
+                    height: info.height,
+                    region: ocr.region.clone(),
+                },
+            )?;
+        }
+        Ok(ocr)
     })
     .await
     .map_err(err)?
@@ -814,6 +856,8 @@ pub fn run() {
             list_windows,
             validate_project,
             save_project,
+            save_workspace,
+            finish_close,
             set_controls,
             arm_record,
             start_record,
@@ -826,9 +870,6 @@ pub fn run() {
             disarm_play,
             start_play,
             save_task,
-            run_detail,
-            save_settlement,
-            compare,
             capture_image,
             import_image,
             load_image,

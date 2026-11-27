@@ -1,6 +1,6 @@
 # 数据格式
 
-JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软件创建的 ID 为 UUID。时间戳是带时区的 RFC 3339 字符串，事件时刻为自整轮起点起算的整数微秒，界面和 CSV 按字段标题显示毫秒或微秒。
+JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软件创建的 ID 为 UUID。时间戳是带时区的 RFC 3339 字符串，事件时刻为自整轮起点起算的整数微秒。
 
 | 实体 | 保存内容 |
 |---|---|
@@ -9,8 +9,8 @@ JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软�
 | Project / Rotation | 游戏和模板版本、创建和修改时间、键位、流派、起始武器槽位、校准状态、有序节点与独立布局 |
 | RecordingSession | 原始项目快照、窗口、环境、结束原因、录制时长、原始事件、截断键码 |
 | Task | 固定的 A/B 变体、每组次数、轮间等待和共同的测试协议 |
-| TestRun | 配置与轴的完整快照、实际执行计划、发送日志、调度误差、可修改的结算记录 |
-| Screenshot | 原图 PNG、像素尺寸、DPI、来源、导入时间 |
+| TestRun | 配置与轴的完整快照、实际执行计划、发送日志、调度误差及旧版结算 |
+| Screenshot | 无损 PNG、尺寸、DPI、来源、创建时间、可选的关联轮次、OCR 读数 |
 
 ## 轴 JSON
 
@@ -19,6 +19,7 @@ JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软�
 - `rotation.nodes` 按执行顺序排列。每项的 `next` 指向数组中的下一项，空值代表断开的草稿连线。结束节点的 `next` 始终为空。只有首尾相连的轴可安排执行。节点类型为 `start`、`action`、`wait`、`combo`、`loop` 或 `end`。
 - `start_us` 是开始时刻，`duration_us` 为持续时间，`animation_us` 是独立的占用标注。循环的 `body` 使用相对片段起点的时刻，`count` 为 1–256，`gap_us` 是每两次片段之间的空隙。
 - `rotation.layout.positions` 和 `viewport` 保存坐标与视口缩放。自动排版只编辑布局。编译读取有序节点和微秒时刻。
+- `keymap` 是当前键位。可选字段 `keymap_profiles` 保留当前所选预设和另一套预设的自定义键位。
 - 动作使用 `action` 查找当前 Keymap。组合输入节点直接保存 `atoms`。原子事件可同时存在 `down`、`up`、`wheel`、`move`，按时刻及 `order` 排序。有效轴要求按键配对。触发相邻循环的边界事件时，上一段松开先于下一段首次按下。
 - 物理键 `K69` 等记录 Win32 虚拟键码，`K160`、`K162` 等区分左右修饰键。鼠标键用 `M1` 至 `M5`，滚轮用 `WheelUp`、`WheelDown`、`WheelLeft`、`WheelRight`，`value` 保存带方向的滚动量。相对位移用 `Move` 和整数 `dx`、`dy`。
 
@@ -28,6 +29,8 @@ JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软�
 
 录制快照用 `project.rotation.starting_weapon` 保存本次起手武学的零基槽位。`switch` 和 `switch_scroll` 分别是易武技与滚轮换武。`rotation.nodes[].weapon` 可保存动作录制时归属的双武学槽位，供显示使用。裁剪后生成的轴继承裁剪边界前的武学。方向移动绑定使用 `move_forward`、`move_left`、`move_back` 和 `move_right`。相邻的相对鼠标位移可归入同一组合节点，各事件的微秒时刻与顺位仍保留。
 
-SQLite 中 `entries` 使用 `(kind, id)` 为主键保存结构化 JSON，`screenshots` 保存 PNG 和元数据。轮次保存的 `snapshot`、`protocol`、`plan` 和 `report` 固定于当轮执行，结算字段可复核后更新。`ocr` 保留识别语言、区域、原文字串和解析值。人工确认值单独保存。手动排除的轮次允许保留空的伤害与时长字段。
+SQLite 中 `entries` 使用 `(kind, id)` 为主键保存结构化 JSON。`project` 存储方案，`workspace_v1` 按设置项或表单存储最近页面、方案选择、录制设置和测试草稿。`settings/controls` 保存已注册的快捷键。`screenshots` 保存 PNG 和元数据。`image_ocr` 按截图 ID 保存 OCR 原文、引擎语言、区域、总伤和秒伤。`settings/ocr_area` 保存最近一次成功框选的比例换算基准。
+
+截图与 OCR 读数分别入库。4 百万像素及以上的截图使用最高 PNG 压缩级别。全不透明的 RGBA 图可去除恒为 255 的 alpha 通道，解码成 RGBA 后像素一致。历史页也会读取旧版结算关联的截图和 OCR。
 
 调度的 P50、P95 和最大偏差按发送误差的绝对值统计，百分位采用 nearest rank。长轴漂移为最后一个有效事件的有符号误差减去第一个事件的误差。报告记录 `SendInput` 的调用结果，游戏内技能效果由观察记录或录像单独核对。

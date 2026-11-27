@@ -10,7 +10,7 @@ use yysls_dummy_tool::{
     native::Target,
     recording::{convert, RecordingSession},
     results::*,
-    screenshot::{self, Region},
+    screenshot::{self, ImageReading, Region},
     store::Store,
 };
 fn presets() -> Vec<Project> {
@@ -210,6 +210,59 @@ fn loops_preserve_release_before_next_press_and_layout_is_inert() {
 }
 
 #[test]
+fn workspace_and_editable_settings_survive_reopen() {
+    let mut project = presets().remove(0);
+    assert!(project.keymap_profiles.is_none());
+    let (file, db) = setup();
+    let original = db.project(project.clone()).unwrap();
+    project.keymap_profiles = Some(KeymapProfiles {
+        active: "惯用侧键".into(),
+        inactive: [(project.keymap.name.clone(), project.keymap.clone())].into(),
+    });
+    project.keymap = keymap_presets()[1].clone();
+    project
+        .keymap
+        .bindings
+        .insert("heavy".into(), vec!["K71".into()]);
+    project.rotation.starting_weapon = 1;
+    project.rotation.layout.viewport = Some(View {
+        x: 18.,
+        y: -25.,
+        zoom: 1.4,
+    });
+    project.build.weapons[1].clear();
+    db.project(project.clone()).unwrap();
+    let draft = serde_json::json!({"mode":"ab", "delay":2500, "a":{"stats":"会心"}});
+    let draft_key = format!("test:{}", project.id);
+    db.put("workspace_v1", &draft_key, &draft).unwrap();
+    db.put("workspace_v1", "project", &project.id).unwrap();
+    drop(db);
+
+    let db = Store::open(&file).unwrap();
+    let mut reopened: Project = db.get("project", &project.id).unwrap().unwrap();
+    assert_eq!(reopened.created_at, original.created_at);
+    assert_eq!(reopened.keymap.bindings["heavy"], ["K71"]);
+    assert_eq!(
+        reopened.keymap_profiles.as_ref().unwrap().inactive["惯用键鼠"].bindings["heavy"],
+        ["K82"]
+    );
+    assert_eq!(reopened.rotation.starting_weapon, 1);
+    assert_eq!(
+        reopened.rotation.layout.viewport.as_ref().unwrap().zoom,
+        1.4
+    );
+    assert!(reopened.build.weapons[1].is_empty());
+    assert!(compile(&reopened).unwrap_err().contains("武学名称"));
+    reopened.build.weapons[1] = original.build.weapons[1].clone();
+    compile(&reopened).unwrap();
+    let workspace = db.workspace().unwrap();
+    assert_eq!(workspace["project"], project.id);
+    assert_eq!(workspace[&draft_key], draft);
+    drop(db);
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn disconnected_axes_can_be_saved_but_must_be_reconnected_to_execute() {
     let mut project = presets().remove(0);
     let expected = compile(&project).unwrap();
@@ -405,6 +458,10 @@ fn ocr_parser_handles_chinese_units_and_clock() {
         screenshot::parse(raw),
         (Some(125_000_000.), Some(94_000.), Some(125_750_000))
     );
+    assert_eq!(
+        screenshot::parse("伤害总计：1,234,567\n平均秒伤 12.3万"),
+        (Some(1_234_567.), Some(123_000.), None)
+    );
 }
 #[test]
 fn windows_ocr_fixture_preserves_raw_and_correction() {
@@ -428,6 +485,15 @@ fn windows_ocr_fixture_preserves_raw_and_correction() {
     );
     let (file, db) = setup();
     db.add_image(&info, bytes).unwrap();
+    db.put(
+        "image_ocr",
+        &info.id,
+        &ImageReading {
+            ocr: Some(read.clone()),
+            error: None,
+        },
+    )
+    .unwrap();
     let run = test_run(presets().remove(0), 600., 0);
     db.insert("run", &run.id, &run).unwrap();
     let mut result = settled(10_289.);
@@ -441,6 +507,14 @@ fn windows_ocr_fixture_preserves_raw_and_correction() {
     assert_eq!(s.dps, Some(10_289.));
     assert_eq!(s.ocr.unwrap().dps, Some(10_288.));
     assert_eq!(db.image(&info.id).unwrap().1, bytes);
+    let gallery = db.images().unwrap();
+    assert_eq!(gallery[0].info.id, info.id);
+    assert_eq!(gallery[0].bytes, bytes.len() as u64);
+    let recognized = gallery[0].reading.ocr.as_ref().unwrap();
+    assert_eq!(
+        (recognized.damage, recognized.dps),
+        (Some(1_234_567.), Some(10_288.))
+    );
     drop(db);
     fs::remove_file(file).unwrap();
 }

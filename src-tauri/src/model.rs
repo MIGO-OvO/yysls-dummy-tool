@@ -19,6 +19,12 @@ pub struct Keymap {
     pub extra: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct KeymapProfiles {
+    pub active: String,
+    pub inactive: BTreeMap<String, Keymap>,
+}
+
 pub fn keymap_presets() -> &'static [Keymap; 2] {
     static PRESETS: std::sync::OnceLock<[Keymap; 2]> = std::sync::OnceLock::new();
     PRESETS.get_or_init(|| {
@@ -189,6 +195,8 @@ pub struct Project {
     pub updated_at: String,
     pub build: BuildPreset,
     pub keymap: Keymap,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keymap_profiles: Option<KeymapProfiles>,
     pub rotation: Rotation,
 }
 pub fn wheel(c: &str) -> bool {
@@ -229,15 +237,13 @@ pub fn compile(p: &Project) -> Result<Plan> {
 pub fn compile_draft(p: &Project) -> Result<Plan> {
     compile_axis(p, false)
 }
-fn compile_axis(p: &Project, require_connected: bool) -> Result<Plan> {
+pub fn validate_editable(p: &Project) -> Result<()> {
     if p.schema_version != 1
         || p.id.is_empty()
         || p.name.trim().is_empty()
         || p.rotation.starting_weapon > 1
-        || p.build.weapons.iter().any(|s| s.trim().is_empty())
-        || p.game_version.trim().is_empty()
     {
-        return Err("方案版本、名称、武学或起始武器无效".into());
+        return Err("方案版本、名称或起始武器无效".into());
     }
     for (action, chord) in &p.keymap.bindings {
         let unique: HashSet<_> = chord.iter().collect();
@@ -266,17 +272,29 @@ fn compile_axis(p: &Project, require_connected: bool) -> Result<Plan> {
         }
     }
     for (i, node) in nodes.iter().enumerate() {
-        let Some(next) = node.next.as_deref() else {
-            if require_connected && i + 1 < nodes.len() {
-                return Err(format!(
-                    "「{}」之后的连线已断开。接好主轴再执行。",
-                    node.label
-                ));
-            }
-            continue;
-        };
-        if Some(next) != nodes.get(i + 1).map(|step| step.id.as_str()) {
+        if node.next.is_some()
+            && node.next.as_deref() != nodes.get(i + 1).map(|step| step.id.as_str())
+        {
             return Err("主轴连线与节点顺序不一致".into());
+        }
+    }
+    Ok(())
+}
+fn compile_axis(p: &Project, require_connected: bool) -> Result<Plan> {
+    validate_editable(p)?;
+    if p.build.weapons.iter().any(|s| s.trim().is_empty()) || p.game_version.trim().is_empty() {
+        return Err("请填写两套武学名称和游戏客户端版本".into());
+    }
+    let nodes = &p.rotation.nodes;
+    if require_connected {
+        if let Some(node) = nodes[..nodes.len() - 1]
+            .iter()
+            .find(|node| node.next.is_none())
+        {
+            return Err(format!(
+                "「{}」之后的连线已断开。接好主轴再执行。",
+                node.label
+            ));
         }
     }
     let mut events = vec![];

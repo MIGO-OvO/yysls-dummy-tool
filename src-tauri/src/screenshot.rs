@@ -4,7 +4,10 @@ use crate::{
     results::OcrRead,
     store::err,
 };
-use image::{imageops, DynamicImage, ImageBuffer, ImageFormat, ImageReader, Limits, RgbaImage};
+use image::{
+    codecs::png::{CompressionType, FilterType, PngEncoder},
+    imageops, DynamicImage, ImageBuffer, ImageEncoder, ImageReader, Limits, RgbaImage,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     io::Cursor,
@@ -27,6 +30,21 @@ pub struct ImageInfo {
     pub dpi: u32,
     pub source: String,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ImageReading {
+    pub ocr: Option<OcrRead>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ImageSummary {
+    pub info: ImageInfo,
+    pub bytes: u64,
+    pub reading: ImageReading,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Region {
@@ -38,11 +56,57 @@ pub struct Region {
     pub scale: u32,
     pub language: String,
 }
+#[derive(Serialize, Deserialize)]
+pub struct OcrArea {
+    pub width: u32,
+    pub height: u32,
+    pub region: Region,
+}
+
+impl Region {
+    pub fn for_image(info: &ImageInfo, area: Option<OcrArea>) -> Self {
+        let dpi = if (48..=768).contains(&info.dpi) {
+            info.dpi
+        } else {
+            96
+        };
+        if let Some(area) = area {
+            let sx = f64::from(info.width) / f64::from(area.width);
+            let sy = f64::from(info.height) / f64::from(area.height);
+            if (sx / sy - 1.).abs() < 0.02 {
+                let x = (f64::from(area.region.x) * sx).round() as u32;
+                let y = (f64::from(area.region.y) * sy).round() as u32;
+                let width = (f64::from(area.region.width) * sx).round() as u32;
+                let height = (f64::from(area.region.height) * sy).round() as u32;
+                if x < info.width
+                    && y < info.height
+                    && width.min(info.width - x) >= 12
+                    && height.min(info.height - y) >= 12
+                {
+                    return Self {
+                        x,
+                        y,
+                        width: width.min(info.width - x),
+                        height: height.min(info.height - y),
+                        dpi,
+                        ..area.region
+                    };
+                }
+            }
+        }
+        Self {
+            x: 0,
+            y: 0,
+            width: info.width,
+            height: info.height,
+            dpi,
+            scale: 2,
+            language: String::new(),
+        }
+    }
+}
 const MAX_DIM: u32 = 8192;
 fn decode(bytes: &[u8]) -> Result<DynamicImage> {
-    if bytes.len() > 48 * 1024 * 1024 {
-        return Err("截图文件超过 48 MB".into());
-    }
     let mut r = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(err)?;
@@ -53,7 +117,7 @@ fn decode(bytes: &[u8]) -> Result<DynamicImage> {
     r.limits(limits);
     r.decode().map_err(err)
 }
-fn png(img: DynamicImage, dpi: u32, source: String) -> Result<(ImageInfo, Vec<u8>)> {
+fn png(mut img: DynamicImage, dpi: u32, source: String) -> Result<(ImageInfo, Vec<u8>)> {
     let info = ImageInfo {
         id: id(),
         width: img.width(),
@@ -61,10 +125,35 @@ fn png(img: DynamicImage, dpi: u32, source: String) -> Result<(ImageInfo, Vec<u8
         dpi,
         source,
         created_at: now(),
+        run_id: None,
     };
-    let mut bytes = Cursor::new(vec![]);
-    img.write_to(&mut bytes, ImageFormat::Png).map_err(err)?;
-    Ok((info, bytes.into_inner()))
+    let large = u64::from(info.width) * u64::from(info.height) >= 4_000_000;
+    if large
+        && img
+            .as_rgba8()
+            .is_some_and(|rgba| rgba.as_raw().iter().skip(3).step_by(4).all(|&a| a == 255))
+    {
+        img = DynamicImage::ImageRgb8(img.into_rgb8());
+    }
+    let encode = |compression| -> Result<Vec<u8>> {
+        let mut bytes = vec![];
+        PngEncoder::new_with_quality(&mut bytes, compression, FilterType::Adaptive)
+            .write_image(img.as_bytes(), info.width, info.height, img.color().into())
+            .map_err(err)?;
+        Ok(bytes)
+    };
+    let mut bytes = encode(if large {
+        CompressionType::Best
+    } else {
+        CompressionType::Default
+    })?;
+    if !large && bytes.len() > 3 * 1024 * 1024 {
+        let optimized = encode(CompressionType::Best)?;
+        if optimized.len() < bytes.len() {
+            bytes = optimized;
+        }
+    }
+    Ok((info, bytes))
 }
 pub fn import(path: &Path, dpi: u32) -> Result<(ImageInfo, Vec<u8>)> {
     if !(48..=768).contains(&dpi) {
@@ -246,11 +335,26 @@ pub fn parse(raw: &str) -> (Option<f64>, Option<f64>, Option<i64>) {
             "總傷害",
             "伤害总量",
             "傷害總量",
+            "伤害总计",
+            "傷害總計",
+            "总伤",
+            "總傷",
             "TOTALDAMAGE",
             "DAMAGE",
         ]
         .as_slice(),
-        ["DPS", "每秒伤害", "每秒傷害"].as_slice(),
+        [
+            "DPS",
+            "每秒伤害",
+            "每秒傷害",
+            "平均秒伤",
+            "平均秒傷",
+            "秒均伤害",
+            "秒均傷害",
+            "秒伤",
+            "秒傷",
+        ]
+        .as_slice(),
         [
             "统计时长",
             "統計時長",
@@ -337,4 +441,67 @@ fn numeric(s: &str) -> Option<f64> {
     };
     let val = number * unit;
     val.is_finite().then_some(val)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageFormat, Rgba};
+
+    #[test]
+    fn large_png_is_smaller_with_identical_pixels() {
+        let fixture = ImageBuffer::from_fn(3840, 2160, |x, y| {
+            let b = (x / 7 + y / 13) as u8;
+            Rgba([b, b.wrapping_mul(7), (y / 5) as u8, 255])
+        });
+        let img = DynamicImage::ImageRgba8(fixture.clone());
+        let mut original = Cursor::new(Vec::new());
+        img.write_to(&mut original, ImageFormat::Png).unwrap();
+        let (info, bytes) = png(img, 96, "4K fixture".into()).unwrap();
+        assert_eq!((info.width, info.height), (3840, 2160));
+        assert!(decode(&bytes).unwrap().into_rgba8() == fixture);
+        assert!(bytes.len() < original.get_ref().len());
+        println!(
+            "4K lossless PNG: {} bytes to {} bytes",
+            original.get_ref().len(),
+            bytes.len()
+        );
+    }
+
+    #[test]
+    fn saved_ocr_area_scales_with_resolution_and_falls_back_on_aspect_change() {
+        let mut info = ImageInfo {
+            id: "example".into(),
+            width: 3840,
+            height: 2160,
+            dpi: 144,
+            source: String::new(),
+            created_at: String::new(),
+            run_id: None,
+        };
+        let area = || OcrArea {
+            width: 1920,
+            height: 1080,
+            region: Region {
+                x: 1300,
+                y: 300,
+                width: 450,
+                height: 250,
+                dpi: 96,
+                scale: 2,
+                language: "zh-Hans".into(),
+            },
+        };
+        let scaled = Region::for_image(&info, Some(area()));
+        assert_eq!(
+            (scaled.x, scaled.y, scaled.width, scaled.height, scaled.dpi),
+            (2600, 600, 900, 500, 144)
+        );
+        info.height = 1600;
+        let full = Region::for_image(&info, Some(area()));
+        assert_eq!(
+            (full.x, full.y, full.width, full.height),
+            (0, 0, 3840, 1600)
+        );
+    }
 }

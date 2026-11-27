@@ -1,34 +1,47 @@
 import { useEffect, useState } from 'react'
-import { Download, Gamepad2, Keyboard, Mouse, Plus, Settings2, Swords, Upload } from 'lucide-react'
+import { Download, Gamepad2, Keyboard, Mouse, Plus, RefreshCw, Settings2, Swords, Upload } from 'lucide-react'
 import { call, download, pick, type Guard } from './ipc'
 import { chordLabel, common, keyCode, keyboardCode, keyLabel, keymapPresets, movementActions, recordingDefaults } from './keys'
 import { id, ms, seconds, us } from './timing'
-import type { Controls, Evidence, Project, RecordingPreview, RecordSummary, Target } from './types'
-import { Button, Empty, Field, NumberField, fmt, stamp } from './ui'
+import type { Controls, Keymap, Project, RecordingPreview, RecordSummary, Target } from './types'
+import { Button, Empty, Field, IconButton, NumberField, fmt, stamp } from './ui'
+import { useSavedState } from './workspace'
 
 export function WindowField({ targets, target, onChange, refresh }: {
   targets: Target[]; target: Target | undefined; onChange: (target: Target | undefined) => void; refresh: () => void
 }) {
   return <div className="window-field"><Field label="目标窗口"><select aria-label="目标窗口" value={target?.hwnd ?? ''}
     onChange={e => onChange(targets.find(t => t.hwnd === Number(e.target.value)))}>
-    <option value="">选择游戏或本地接收窗口</option>
+    <option value="">自动匹配游戏窗口</option>
     {targets.map(w => <option value={w.hwnd} key={w.hwnd}>{w.title} · {w.pid}</option>)}
-  </select></Field><Button onClick={refresh}>刷新窗口</Button></div>
+  </select></Field><IconButton label="刷新窗口" onClick={refresh}><RefreshCw size={15} /></IconButton></div>
 }
 
-export function Configuration({ project, commit, controls, saveControls, guard }: {
+export function Configuration({ project, commit, controls, saveControls, controlsPending, controlError, busy, guard }: {
   project: Project; commit: (p: Project) => void; controls: Controls; saveControls: (c: Controls) => void; guard: Guard
+  controlsPending: boolean; controlError: string; busy: boolean
 }) {
-  const [keys, setKeys] = useState(controls)
+  const schemes = project.keymap_profiles ?? { active: '', inactive: {} }
+  const activePreset = schemes.active || keymapPresets.find(preset => preset.name === project.keymap.name)?.name
   const [input, setInput] = useState<string | null>(null)
   const [chord, setChord] = useState<string[]>([])
-  const [slot, setSlot] = useState('')
+  const [slot, setSlot] = useSavedState(`action-id:${project.id}`, '')
   const [extra, setExtra] = useState(project.keymap.extra.map(keyLabel).join(', '))
   const bindings = { ...recordingDefaults, ...project.keymap.bindings }
   const actions = [...new Set([...Object.keys(common).filter(action => action in bindings), ...Object.keys(bindings)])]
   useEffect(() => { setExtra(project.keymap.extra.map(keyLabel).join(', ')) }, [project.keymap.extra])
-  useEffect(() => { setKeys(controls) }, [controls.record, controls.stop, controls.test_start, controls.test_stop])
   const bind = (action: string, values: string[]) => commit({ ...project, keymap: { ...project.keymap, bindings: { ...project.keymap.bindings, [action]: values } } })
+  const usePreset = (preset: Keymap) => {
+    if (activePreset === preset.name) return
+    const keymap = schemes.inactive[preset.name] ?? {
+      name: preset.name, bindings: { ...project.keymap.bindings, ...preset.bindings },
+      extra: [...new Set([...preset.extra, ...project.keymap.extra])],
+    }
+    const inactive = { ...schemes.inactive }
+    if (activePreset) inactive[activePreset] = project.keymap
+    delete inactive[preset.name]
+    commit({ ...project, keymap, keymap_profiles: { active: preset.name, inactive } })
+  }
   const updateBuild = (fn: (b: Project['build']) => Project['build']) => commit({ ...project, build: fn(project.build) })
   const label = (weapon: number, action: string, value: string) => updateBuild(b => {
     const labels = [...b.labels] as typeof b.labels
@@ -42,7 +55,8 @@ export function Configuration({ project, commit, controls, saveControls, guard }
       const file = await call<{ schema_version: number; kind: string; value: Project[typeof kind]; template_version?: string }>('read_json', { path })
       if (file.schema_version !== 1 || file.kind !== kind) throw Error('请选择对应类型的配置文件')
       const next = { ...project, [kind]: file.value, template_version: kind === 'build' ? (file.template_version ?? 'custom-1') : project.template_version }
-      await call('validate_project', { project: next });commit(next)
+      await call('validate_project', { project: next })
+      commit(kind === 'keymap' ? { ...next, keymap_profiles: { ...schemes, active: '' } } : next)
     } else {
       await download(`${project.name}-${kind}.json`, JSON.stringify({ schema_version: 1, kind, game_version: project.game_version,
         template_version: project.template_version, created_at: project.created_at, updated_at: new Date().toISOString(), value: project[kind] }, null, 2))
@@ -55,22 +69,15 @@ export function Configuration({ project, commit, controls, saveControls, guard }
       <div className="content">
         <div className="preset-picker" role="group" aria-label="内置键位">
           {keymapPresets.map((preset, index) => {
-            const pressed = project.keymap.name === preset.name &&
-              Object.entries(preset.bindings).every(([k,v]) => chordLabel(bindings[k]) === chordLabel(v))
             const Icon = index ? Mouse : Keyboard
-            return <button key={preset.name} type="button" aria-pressed={pressed} onClick={() => commit({
-              ...project,
-              keymap: { name: preset.name, bindings: { ...project.keymap.bindings, ...preset.bindings },
-                extra: [...new Set([...preset.extra, ...project.keymap.extra])] },
-            })}><Icon size={17}/><b>{preset.name}</b></button>
+            return <button key={preset.name} type="button" aria-pressed={activePreset === preset.name}
+              onClick={() => usePreset(preset)}><Icon size={17}/><b>{preset.name}</b></button>
           })}
         </div>
-        <p className="muted">对应游戏动作模式的「标准键鼠」和「惯用侧键」。选择后可继续改键。</p>
         <Field label="键位方案名称"><input value={project.keymap.name} onChange={e => commit({ ...project, keymap: { ...project.keymap, name: e.target.value } })} /></Field>
-        <p className="muted">按实际游戏设置填写。组合键以 + 连接，例如 Ctrl + E。鼠标支持 LMB、RMB、MMB、Mouse4、Mouse5 和滚轮。</p>
         <div className="bindings">
           {actions.map(action => <div className="binding-row" key={action}>
-            <b>{common[action] ?? action}</b><Binding label={common[action] ?? action} value={bindings[action]} onChange={v => guard(() => bind(action, v))} guard={guard} />
+            <b>{common[action] ?? action}</b><Binding label={common[action] ?? action} value={bindings[action]} onChange={v => bind(action, v)} guard={guard} />
             <Button onClick={() => { setInput(action); setChord([]) }}>采键</Button>
           </div>)}
         </div>
@@ -91,7 +98,7 @@ export function Configuration({ project, commit, controls, saveControls, guard }
           <Button onClick={() => transfer('build', true)}>导入模板</Button><Button onClick={() => transfer('build', false)}>导出模板</Button></div>
         <div className="content">
           <div className="form-grid"><Field label="流派"><input value={project.build.name} onChange={e => updateBuild(b => ({ ...b, name: e.target.value }))} /></Field>
-            <Field label="起始武器"><select value={project.rotation.starting_weapon} onChange={e => commit({ ...project, rotation: { ...project.rotation, starting_weapon: +e.target.value } })}>
+            <Field label="起始武器"><select aria-label="起始武器" value={project.rotation.starting_weapon} onChange={e => commit({ ...project, rotation: { ...project.rotation, starting_weapon: +e.target.value } })}>
               {project.build.weapons.map((w, i) => <option key={i} value={i}>{w}</option>)}</select></Field>
             <Field label="游戏客户端版本"><input value={project.game_version} onChange={e => commit({ ...project, game_version: e.target.value })} /></Field>
             <Field label="模板版本"><input value={project.template_version} onChange={e => commit({ ...project, template_version: e.target.value })} /></Field>
@@ -115,11 +122,12 @@ export function Configuration({ project, commit, controls, saveControls, guard }
       </section>
       <section className="panel content-panel"><div className="panel-title"><Settings2 size={16} /><h2>全局控制键</h2></div>
         <div className="content"><div className="form-grid">
-          <NumberField label="录制开关 F 键" value={keys.record} min={1} max={24} onValue={n => setKeys({ ...keys, record: n })} />
-          <NumberField label="停止录制 F 键" value={keys.stop} min={1} max={24} onValue={n => setKeys({ ...keys, stop: n })} />
-          <NumberField label="启动打桩 F 键" value={keys.test_start} min={1} max={24} onValue={n => setKeys({ ...keys, test_start: n })} />
-          <NumberField label="停止打桩 F 键" value={keys.test_stop} min={1} max={24} onValue={n => setKeys({ ...keys, test_stop: n })} />
-        </div><Button onClick={() => saveControls(keys)}>应用控制键</Button></div>
+          <NumberField label="录制开关 F 键" value={controls.record} min={1} max={24} onValue={n => saveControls({ ...controls, record: n })} />
+          <NumberField label="停止录制 F 键" value={controls.stop} min={1} max={24} onValue={n => saveControls({ ...controls, stop: n })} />
+          <NumberField label="启动打桩 F 键" value={controls.test_start} min={1} max={24} onValue={n => saveControls({ ...controls, test_start: n })} />
+          <NumberField label="停止打桩 F 键" value={controls.test_stop} min={1} max={24} onValue={n => saveControls({ ...controls, test_stop: n })} />
+        </div>{controlsPending && controlError ? <p className="inline-error" role="alert">快捷键待应用。{controlError}</p>
+          : controlsPending && busy && <p className="muted">本轮结束后应用快捷键</p>}</div>
       </section>
     </div>
     {input && <div className="overlay"><div className="dialog">
@@ -140,13 +148,16 @@ export function Configuration({ project, commit, controls, saveControls, guard }
 }
 
 function Binding({ label, value, onChange, guard }: { label: string; value: string[]; onChange: (chord: string[]) => void; guard: Guard }) {
-  const [text, setText] = useState(chordLabel(value))
-  useEffect(() => { setText(chordLabel(value)) }, [value])
-  return <input aria-label={label} value={text} onChange={e => setText(e.target.value)} onBlur={() => guard(() => {
-    if (text === chordLabel(value)) return
+  const base = chordLabel(value)
+  const [draft, setDraft] = useState<{ base: string; text: string } | null>(null)
+  const text = draft?.base === base ? draft.text : base
+  return <input aria-label={label} title="组合键用 + 连接，例如 Ctrl + E" value={text}
+    onChange={e => setDraft({ base, text: e.target.value })} onBlur={() => guard(() => {
+    setDraft(null)
+    if (text === base) return
     const codes = text.split('+').map(keyCode)
     if (new Set(codes).size !== codes.length || codes.length > 8 || codes.slice(0, -1).some(code => code.startsWith('Wheel'))) {
-      setText(chordLabel(value));throw Error('组合键最多八个键，滚轮放在最后且不能重复')
+      throw Error('组合键最多八个键，滚轮放在最后且不能重复')
     }
     onChange(codes)
   })} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
@@ -162,11 +173,10 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
   project: Project; startingWeapon: number; setStartingWeapon: (slot: number) => void
 }) {
   const current = records.find(r => r.id === chosen)
-  const [from, setFrom] = useState(0)
-  const [to, setTo] = useState(0)
+  const [from, setFrom] = useSavedState(`trim-from:${chosen}`, 0)
+  const [to, setTo] = useSavedState(`trim-to:${chosen}`, current?.duration_us ?? 0)
   const session = preview?.recording
   const moveKeys = movementActions.map(action => project.keymap.bindings[action] ?? recordingDefaults[action])
-  useEffect(() => { setFrom(0);setTo(current?.duration_us ?? 0) }, [current?.id, current?.duration_us])
   return <div className="split-page records">
     <div className="stack">
       <section className="panel content-panel"><div className="panel-title"><Mouse size={17} /><h2>录制设置</h2><span className="spacer"/><kbd>{project.keymap.name}</kbd></div>
@@ -180,12 +190,11 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
             <label className="check"><input type="checkbox" checked={motion} onChange={e => setMotion(e.target.checked)} />同时录制鼠标视角</label></div>
           <div className="row"><Button disabled={running} onClick={arm}>{armedWeapon ? '更新热键录制设置' : `准备 F${controls.record} 录制`}</Button>
             <Button primary onClick={running ? stop : start}>{running ? '停止录制' : '倒计时录制'}</Button></div>
-          {armedWeapon && <p className="armed-state"><Swords size={14}/>热键已准备 · {armedWeapon} 起手</p>}
-          <p className="muted">准备后切到目标窗口，按 F{controls.record} 开始或停止。F{controls.stop} 可立即停止。</p>
+          {armedWeapon && <div className="armed-state"><Swords size={14}/><span>热键已准备 · {armedWeapon} 起手</span><kbd>F{controls.record}</kbd></div>}
         </div>
       </section>
       <section className="panel content-panel"><div className="panel-title"><Keyboard size={16} /><h2>原始录制</h2><span className="spacer" /><Button onClick={importRaw}>导入 JSON</Button></div>
-        <div className="content list">{!records.length && <Empty>还没有录制。开始手打，或导入项目中的录制样例。</Empty>}
+        <div className="content list">{!records.length && <Empty>暂无录制</Empty>}
           {records.map(r => <button type="button" key={r.id} className={r.id === chosen ? 'on' : ''} onClick={() => choose(r.id)}><b>{r.name}</b><small>{r.build} · {seconds(r.duration_us)} s · {r.count} 事件</small></button>)}</div>
       </section>
     </div>
@@ -195,11 +204,10 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
           <Button onClick={() => { const name = window.prompt('录制名称', current.name)?.trim();if (name) rename(current.id, name) }}>重命名</Button>
           <Button onClick={() => guard(async () => download(current.name + '.json', JSON.stringify({ ...session, name: current.name }, null, 2)))}>导出录制</Button></div></div>
         <p className="armed-state"><Swords size={14}/>{session.project.build.weapons[session.project.rotation.starting_weapon]} 起手 · {session.project.keymap.name}</p>
-        {current.truncated.length > 0 && <p className="muted">结束时仍按住 {current.truncated.map(keyLabel).join('、')}。生成轴会补齐松开事件。</p>}
+        {current.truncated.length > 0 && <span className="muted">截断键 {current.truncated.map(keyLabel).join('、')}</span>}
         <div className="form-grid"><NumberField label="裁剪起点" unit="ms" value={ms(from)} min={0} onValue={n => setFrom(us(n))} />
           <NumberField label="裁剪终点" unit="ms" value={ms(to)} min={0} onValue={n => setTo(us(n))} /></div>
         <Button primary onClick={() => convert(current.id, from, to)}>生成可编辑轴</Button>
-        <p className="muted">{fmt(current.count)} 个事件 · {current.motion ? '含鼠标视角' : '键盘、鼠标键与滚轮'} · {String(session.environment.width ?? '—')} × {String(session.environment.height ?? '—')}，{String(session.environment.dpi ?? '—')} DPI</p>
         <div className="table-scroll raw"><table><thead><tr><th>时刻 ms</th><th>输入</th><th>键位</th><th>当前武学</th><th>备注</th></tr></thead>
           <tbody>{session.raw.slice(0, 300).map((a, i) => {
             const info = preview.trace[i]
@@ -208,10 +216,8 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
               <td className={info?.switches ? 'weapon-change' : ''}>{info && session.project.build.weapons[info.after]}</td>
               <td>{a.repeat ? '系统重复' : info?.switches ? `换武 ×${info.switches}` : a.op === 'move' ? `${a.dx}, ${a.dy}` : a.op === 'wheel' ? a.value : ''}</td></tr>
           })}</tbody></table></div>
-        {session.raw.length > 300 && <small className="muted">显示前 300 个事件。导出 JSON 可查看完整录制。</small>}
-      </div> : <Empty>选择一段录制查看输入时序。</Empty>}
+        {session.raw.length > 300 && <small className="muted">300 / {session.raw.length} 个事件</small>}
+      </div> : <Empty>请选择录制</Empty>}
     </section>
   </div>
 }
-
-export async function previewImage(id: string) { return call<Evidence>('load_image', { id }) }

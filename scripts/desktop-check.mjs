@@ -5,6 +5,8 @@ import { chromium } from 'playwright-core'
 
 const presets = JSON.parse(await readFile('templates/presets.json','utf8'))
 const recording = JSON.parse(await readFile('examples/recording-sample.json','utf8'))
+const png = await readFile('examples/ocr-settlement.png')
+const screenshot = { url: 'data:image/png;base64,'+png.toString('base64'), width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
 const port = 41873
 const output = process.env.YYSLSTEST_SCREENSHOTS || '.work/screenshots'
 await mkdir(output,{ recursive:true })
@@ -22,19 +24,30 @@ try {
   const page = await browser.newPage({viewport:{width:1440,height:860}})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
-  await page.addInitScript(({ presets,recording })=>{
+  await page.addInitScript(({ presets,recording,screenshot })=>{
+    const read=(name,fallback)=>JSON.parse(sessionStorage.getItem('qa-'+name) ?? JSON.stringify(fallback))
     const mock={
-      presets, projects:JSON.parse(sessionStorage.getItem('qa-projects') || '[]'), tasks:[], runs:[],
-      controls:{record:8,stop:9,test_start:10,test_stop:11},warning:'',active:null,armed_weapon:null,armed_test:null,
+      presets, projects:read('projects',[]), tasks:read('tasks',[]), runs:read('runs',[]), images:read('images',[]), workspace:read('workspace',{}),
+      controls:read('controls',{record:8,stop:9,test_start:10,test_stop:11}),warning:'',active:null,armed_weapon:null,armed_test:null,
       recordings:[{ id:recording.id,name:recording.name,build:recording.project.build.name,created_at:recording.created_at,
         duration_us:recording.duration_us,reason:recording.reason,truncated:recording.truncated,count:recording.raw.length,motion:true }],
     }
+    const persist=name=>sessionStorage.setItem('qa-'+name,JSON.stringify(mock[name]))
     const cloned=value=>structuredClone(value)
     const listeners=new Map()
     const callbacks=new Map()
     let uid=0
-    let detail
     let maximized=false
+    const imageRead=region=>({text:'Total Damage 1234567\nDPS 10288',engine_language:'zh-Hans',region,damage:1234567,dps:10288,duration_us:5200000})
+    const whole={x:0,y:0,width:screenshot.width,height:screenshot.height,dpi:96,language:'',scale:2}
+    const addShot=(source,run_id)=>{
+      const index=mock.images.length+1
+      const info={id:'shot-'+index,width:screenshot.width,height:screenshot.height,dpi:96,
+        created_at:new Date(Date.UTC(2026,10,27,0,0,index)).toISOString(),source,run_id}
+      mock.images.unshift({info,bytes:23012,reading:{ocr:imageRead(whole),error:null}})
+      persist('images')
+      return info
+    }
     const emit=(name,payload)=>{
       for (const callback of listeners.get(name)??[]) callbacks.get(callback)?.({event:name,id:callback,payload})
     }
@@ -47,19 +60,55 @@ try {
       async invoke(cmd,args={}){
         if (cmd==='plugin:window|is_maximized')return maximized
         if (cmd==='plugin:window|toggle_maximize'){maximized=!maximized;return null}
-        if (['plugin:window|minimize','plugin:window|close'].includes(cmd)){mock.lastWindowCommand=cmd;return null}
+        if (cmd==='plugin:window|minimize'){mock.lastWindowCommand=cmd;return null}
+        if (cmd==='plugin:window|close'){
+          mock.lastWindowCommand=cmd
+          emit('tauri://close-requested',null)
+          return null
+        }
+        if (cmd==='finish_close'){mock.closed=(mock.closed??0)+1;return null}
+        if (cmd==='plugin:dialog|open')return 'fixture.png'
+        if (cmd==='import_image')return addShot('fixture.png')
+        if (cmd==='load_image')return {info:mock.images.find(item=>item.info.id===args.id).info,url:screenshot.url}
+        if (cmd==='recognize_image'){
+          mock.lastArea=cloned(args.region)
+          const ocr=imageRead(args.region??whole)
+          mock.images.find(item=>item.info.id===args.id).reading={ocr,error:null}
+          persist('images')
+          return ocr
+        }
+        if (cmd==='capture_image'){
+          mock.lastCapture=cloned(args)
+          mock.active='image'
+          const image=addShot(args.target.title)
+          setTimeout(()=>{mock.active=null;emit('operation',{kind:'image',id:image.id})},150)
+          return null
+        }
         if (cmd==='plugin:event|listen'){
           listeners.set(args.event,[...(listeners.get(args.event)??[]),args.handler])
           return args.handler
         }
         if (cmd==='plugin:event|unlisten')return null
         if (cmd==='bootstrap')return cloned(mock)
-        if (cmd==='list_windows')return [{hwnd:101,pid:202,title:'本地接收器 · 界面测试'}]
+        if (cmd==='list_windows')return [{hwnd:100,pid:201,title:'燕云十六声 - Microsoft Edge'},
+          {hwnd:read('new-window',false)?103:101,pid:202,title:'本地接收器 · 界面测试'}, {hwnd:102,pid:203,title:'燕云十六声'}]
         if (cmd==='validate_project')return { count:4,duration_us:4_000_000 }
         if (cmd==='save_project'){
           mock.projects=[cloned(args.project),...mock.projects.filter(p=>p.id!==args.project.id)]
-          sessionStorage.setItem('qa-projects',JSON.stringify(mock.projects))
+          persist('projects')
           return cloned(args.project)
+        }
+        if (cmd==='save_workspace'){
+          mock.workspace[args.key]=cloned(args.value)
+          persist('workspace')
+          return null
+        }
+        if (cmd==='set_controls'){
+          const keys=Object.values(args.controls)
+          if (new Set(keys).size!==keys.length) throw Error('四个快捷键须使用不同的键')
+          mock.controls=cloned(args.controls)
+          persist('controls')
+          return ''
         }
         if (cmd==='arm_record' || cmd==='start_record'){
           mock.lastRecordRequest=cloned(args.request)
@@ -77,7 +126,7 @@ try {
           draft.rotation.nodes.at(-1).start_us=args.toUs-args.fromUs
           return draft
         }
-        if (cmd==='save_task'){mock.tasks.unshift(cloned(args.task));return cloned(args.task)}
+        if (cmd==='save_task'){mock.tasks.unshift(cloned(args.task));persist('tasks');return cloned(args.task)}
         if (cmd==='arm_play'){
           mock.armed_test={project:args.request.variant.project.name,target:args.request.target.title}
           mock.armedPlayRequest=cloned(args.request)
@@ -86,27 +135,23 @@ try {
         if (cmd==='disarm_play'){mock.armed_test=null;return null}
         if (cmd==='start_play'){
           mock.armed_test=null
+          mock.lastPlayRequest=cloned(args.request)
           const task=mock.tasks.find(t=>t.id===args.request.task_id)
-          detail={ id:'test-run',task_id:task?.id??null,round:0,group:'A',created_at:'2026-11-27T00:00:00Z',
+          const detail={ id:'test-run',task_id:task?.id??null,round:0,group:'A',created_at:'2026-11-27T00:00:00Z',
             target:args.request.target,snapshot:args.request.variant,protocol:args.request.protocol,
             plan:{events:[],duration_us:args.request.protocol.duration_us},
             report:{reason:'完成',elapsed_us:4_000_000,events:[],cleanup:[],metrics:{p50_us:24,p95_us:83,max_us:121,drift_us:12}},
             settlement:null }
-          mock.runs=[{run:detail,exclusion:'待录入结算'}]
-          setTimeout(()=>emit('operation',{kind:'play',id:detail.id}),150)
+          mock.runs=[{task_id:detail.task_id,round:detail.round}]
+          persist('runs')
+          const image=addShot(args.request.target.title,detail.id)
+          setTimeout(()=>emit('operation',{kind:'play',id:detail.id,image_id:image.id}),150)
           return null
-        }
-        if (cmd==='run_detail')return cloned(detail)
-        if (cmd==='save_settlement'){detail.settlement=cloned(args.settlement);mock.runs[0].exclusion='';return cloned(detail)}
-        if (cmd==='compare'){
-          const n=detail?.settlement?.dps??null
-          return {a:{n:n===null?0:1,mean:n,median:n,min:n,max:n,target_percent:null},
-            b:{n:0,mean:null,median:null,min:null,max:null,target_percent:null},change:null,csv:'DPS\n'+(n??'')}
         }
         throw Error('未实现的界面测试 IPC '+cmd)
       },
     }
-  },{presets,recording})
+  },{presets,recording,screenshot})
   await page.goto('http://127.0.0.1:' + port)
   await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
   assert.equal(await page.locator('[data-tauri-drag-region]').count(),1)
@@ -116,6 +161,7 @@ try {
   await page.waitForFunction(()=>window.__wbqa.lastWindowCommand==='plugin:window|minimize')
   await page.getByRole('button',{name:'关闭窗口',exact:true}).click()
   await page.waitForFunction(()=>window.__wbqa.lastWindowCommand==='plugin:window|close')
+  await page.waitForFunction(()=>window.__wbqa.closed===1)
   await page.mouse.move(18,160)
   await page.locator('.react-flow__node').first().waitFor()
   await page.getByLabel('按住时长',{exact:true}).waitFor()
@@ -132,8 +178,7 @@ try {
   await setNum('按住时长','951.25')
   await page.getByLabel('按住时长',{exact:true}).press('ArrowUp')
   assert.equal(await page.getByLabel('按住时长',{exact:true}).inputValue(),'952.25')
-  await page.getByRole('button',{name:'保存方案',exact:true}).click()
-  await page.getByText('方案已保存',{exact:true}).waitFor()
+  await page.waitForFunction(()=>window.__wbqa.projects[0]?.rotation.nodes.find(n=>n.id==='charge')?.duration_us===952_250)
   const before=await page.evaluate(()=>JSON.stringify(window.__wbqa.projects[0].rotation.nodes))
   await page.getByRole('button',{name:'自动排版',exact:true}).click()
   await page.getByRole('button',{name:'保存方案',exact:true}).click()
@@ -148,7 +193,6 @@ try {
   await page.getByLabel('批量按住 / 等待时长',{exact:true}).fill('125')
   await page.getByLabel('批量动作间隔',{exact:true}).fill('600')
   await page.getByRole('button',{name:'应用到所选节点'}).click()
-  await page.getByRole('button',{name:'保存方案',exact:true}).click()
   await page.waitForFunction(()=>window.__wbqa.projects[0].rotation.nodes.find(n=>n.id==='fly').duration_us===125_000)
   const timings = await page.evaluate(()=>window.__wbqa.projects[0].rotation.nodes.slice(1,3).map(n=>[n.start_us,n.duration_us]))
   assert.deepEqual(timings,[[240_000,125_000],[965_000,125_000]])
@@ -184,39 +228,95 @@ try {
   assert.equal(await page.getByRole('textbox',{name:'卸势',exact:true}).inputValue(),'RMB')
   assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'Mouse5')
   assert.equal(await page.getByRole('textbox',{name:'滚轮切换武器',exact:true}).inputValue(),'WheelDown')
+  await page.getByLabel('键位方案名称',{exact:true}).fill('侧键 · 我的设置')
+  await page.getByLabel('游戏客户端版本',{exact:true}).fill('回归版本')
+  await page.getByLabel('起始武器',{exact:true}).selectOption('1')
+  await page.getByRole('textbox',{name:'重击',exact:true}).fill('G')
+  await page.getByRole('textbox',{name:'重击',exact:true}).press('Enter')
   await page.getByRole('button',{name:'惯用键鼠',exact:true}).click()
   await page.waitForFunction(()=>document.querySelector('input[aria-label="重击"]')?.value==='R')
   assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'R')
   assert.equal(await page.getByRole('textbox',{name:'特殊技',exact:true}).inputValue(),'~')
+  await page.getByRole('button',{name:'惯用侧键',exact:true}).click()
+  assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'G')
+  assert.equal(await page.getByLabel('键位方案名称',{exact:true}).inputValue(),'侧键 · 我的设置')
+  const flows=page.getByLabel('选择流派模板',{exact:true})
+  await flows.selectOption(presets[1].build.id)
+  assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'R')
+  await flows.selectOption(presets[0].build.id)
+  assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'G')
+  assert.equal(await page.getByLabel('起始武器',{exact:true}).inputValue(),'1')
+  await setNum('停止打桩 F 键','10')
+  await page.getByText(/快捷键待应用/).waitFor()
+  await page.waitForFunction(()=>window.__wbqa.workspace.controls?.test_stop===10)
+  assert.equal(await page.evaluate(()=>window.__wbqa.controls.test_stop),11)
+  await page.reload()
+  await page.getByRole('heading',{name:'键位与流派',exact:true}).waitFor()
+  assert.equal(await page.getByRole('textbox',{name:'重击',exact:true}).inputValue(),'G')
+  assert.equal(await page.getByLabel('游戏客户端版本',{exact:true}).inputValue(),'回归版本')
+  assert.equal(await page.getByLabel('停止打桩 F 键',{exact:true}).inputValue(),'10')
+  await page.getByLabel('停止打桩 F 键',{exact:true}).fill('7')
+  await page.getByRole('button',{name:'关闭窗口',exact:true}).click()
+  await page.waitForFunction(()=>window.__wbqa.closed===1 && window.__wbqa.workspace.controls.test_stop===7)
+  await page.waitForFunction(()=>window.__wbqa.controls.test_stop===7)
+  await page.mouse.move(18,160)
+  await page.getByText('已自动保存',{exact:true}).waitFor()
+  await page.screenshot({path:output+'/autosave.png'})
   await nav.getByRole('button',{name:'手打录制'}).click()
   const recordingPage=page.locator('.records')
+  await page.waitForFunction(()=>document.querySelector('select[aria-label="目标窗口"]')?.value==='102')
   await recordingPage.getByLabel('目标窗口',{exact:true}).selectOption('101')
   await recordingPage.getByLabel('本次起手武学',{exact:true}).selectOption('1')
   await recordingPage.getByLabel('同时录制鼠标视角',{exact:true}).check()
+  await setNum('倒计时','2.5')
   await recordingPage.getByRole('button',{name:/准备 F8/}).click()
   await page.getByText('热键已准备 · 十方破阵 起手',{exact:true}).waitFor()
   assert.deepEqual(await page.evaluate(()=>{
-    const {project,motion}=window.__wbqa.lastRecordRequest
-    return [project.rotation.starting_weapon,project.keymap.bindings.move_forward,motion]
-  }),[1,['K87'],true])
+    const {project,motion,delay_ms}=window.__wbqa.lastRecordRequest
+    return [project.rotation.starting_weapon,project.keymap.bindings.move_forward,motion,delay_ms]
+  }),[1,['K87'],true,2500])
   await recordingPage.getByRole('button',{name:'倒计时录制',exact:true}).click()
   assert.equal(await page.evaluate(()=>window.__wbqa.lastRecordRequest.project.rotation.starting_weapon),1)
   await page.getByRole('button',{name:/蓄力与快速连点样例/}).click()
   await page.getByText('系统重复',{exact:true}).waitFor()
   await page.getByRole('cell',{name:'换武 ×1',exact:true}).waitFor()
+  await setNum('裁剪起点','150')
+  await nav.getByRole('button',{name:'键位与流派'}).click()
+  await nav.getByRole('button',{name:'手打录制'}).click()
+  await page.getByLabel('裁剪起点',{exact:true}).waitFor()
+  assert.equal(await page.getByLabel('裁剪起点',{exact:true}).inputValue(),'150')
+  await setNum('裁剪起点','0')
   await page.screenshot({path:output+'/recording.png'})
   await page.getByRole('button',{name:'生成可编辑轴'}).click()
   await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
-  await page.getByRole('button',{name:'保存方案',exact:true}).click()
   await page.waitForFunction(()=>window.__wbqa.projects.some(p=>p.id==='converted-sample'))
   await nav.getByRole('button',{name:'打桩测试'}).click()
   await page.getByLabel('目标窗口',{exact:true}).selectOption('101')
   await page.getByRole('button',{name:'A/B 交替'}).click()
+  await page.getByLabel('任务名称',{exact:true}).fill('装备对比草稿')
+  await page.getByText('测试条件',{exact:true}).click()
+  await page.getByLabel('木桩条件',{exact:true}).fill('训练木桩 · 自订条件')
+  const gearA=page.locator('section').filter({has:page.getByRole('heading',{name:'A 组装备',exact:true})})
+  const affixes=gearA.getByLabel('装备与词条',{exact:true})
+  await affixes.fill('会心 +12')
+  assert.equal(await affixes.inputValue(),'会心 +12')
+  await setNum('每组轮数','7')
+  await setNum('执行倒计时','4.5')
+  await setNum('结算截图延时','1.8')
+  await page.waitForFunction(()=>window.__wbqa.workspace['test:converted-sample']?.a.stats==='会心 +12')
+  const axis=page.getByLabel('打开方案',{exact:true})
+  await axis.selectOption(presets[0].id)
+  assert.ok(await page.getByRole('button',{name:'单轮',exact:true}).evaluate(button=>button.classList.contains('on')))
+  await axis.selectOption('converted-sample')
+  assert.equal(await page.getByLabel('任务名称',{exact:true}).inputValue(),'装备对比草稿')
+  assert.equal(await page.getByLabel('木桩条件',{exact:true}).inputValue(),'训练木桩 · 自订条件')
+  assert.equal(await page.getByLabel('执行倒计时',{exact:true}).inputValue(),'4.5')
+  assert.equal(await affixes.inputValue(),'会心 +12')
   await page.getByRole('button',{name:'保存任务快照'}).click()
   await page.getByText('下一轮 A · 装备 A · 裂石·钧').waitFor()
   await page.getByLabel('装备与准备状态已就绪').check()
   await page.getByRole('button',{name:'准备 F10 启动',exact:true}).click()
-  await page.getByText(/已准备 · 录制副本/).waitFor()
+  await page.getByText(/已准备 · 本地接收器/).waitFor()
   assert.ok(await page.evaluate(()=>window.__wbqa.armedPlayRequest.task_id))
   const disarm = page.getByRole('button',{name:'取消准备',exact:true})
   await disarm.scrollIntoViewIfNeeded()
@@ -225,19 +325,54 @@ try {
   await disarm.waitFor({state:'detached'})
   await page.getByLabel('装备与准备状态已就绪').check()
   await page.getByRole('button',{name:'开始下一轮'}).click()
-  await page.getByRole('heading',{name:'轮次结算'}).waitFor()
-  await page.getByLabel('总伤害',{exact:true}).fill('1234567')
-  await page.getByLabel('DPS',{exact:true}).fill('10288')
-  await page.getByLabel('实际结算时长 ms',{exact:true}).fill('5200')
-  await page.getByRole('button',{name:'确认结算并保存'}).click()
-  await page.getByText('结算已入库',{exact:true}).waitFor()
-  assert.equal(await page.evaluate(()=>window.__wbqa.runs[0].run.settlement.dps),10288)
-  await page.screenshot({path:output+'/results.png'})
+  await page.getByRole('heading',{name:'截图与伤害',exact:true}).waitFor()
+  await page.locator('.shot-values').getByText('1,234,567',{exact:true}).waitFor()
+  await page.locator('.shot-values').getByText('10,288',{exact:true}).waitFor()
+  assert.equal(await page.evaluate(()=>window.__wbqa.lastPlayRequest.capture_delay_ms),1800)
+  assert.equal(await page.evaluate(()=>window.__wbqa.images[0].info.run_id),'test-run')
+  await setNum('截图倒计时','1.5')
+  await page.getByRole('button',{name:'截取窗口',exact:true}).click()
+  await page.waitForFunction(()=>window.__wbqa.workspace.screenshot==='shot-2' && window.__wbqa.lastCapture.delayMs===1500)
+  await page.getByRole('button',{name:'导入图片',exact:true}).click()
+  await page.getByRole('heading',{name:'fixture.png',exact:true}).waitFor()
+  const history = page.locator('.shot-list').getByRole('button')
+  assert.equal(await history.count(),3)
+  await history.last().click()
+  await page.waitForFunction(()=>window.__wbqa.workspace.screenshot==='shot-1')
+  const preview=page.locator('.shot-preview .screenshot')
+  await preview.getByRole('img',{name:'结算截图原图'}).evaluate(img=>img.decode())
+  await page.getByRole('button',{name:'框选识别',exact:true}).click()
+  await preview.scrollIntoViewIfNeeded()
+  const imageBounds=await preview.boundingBox()
+  assert.ok(imageBounds)
+  const {x,y,width,height}=imageBounds
+  await page.mouse.move(x+width*0.07,y+height*0.12)
+  await page.mouse.down()
+  await page.mouse.move(x+width*0.8,y+height*0.7,{steps:10})
+  await page.mouse.up()
+  await page.waitForFunction(()=>window.__wbqa.lastArea?.width>0 &&
+    window.__wbqa.workspace.screenshot==='shot-1' && window.__wbqa.workspace['screenshot-area:shot-1']?.width>0)
+  assert.ok((await page.evaluate(()=>window.__wbqa.lastArea.width))<screenshot.width)
+  await page.evaluate(()=>sessionStorage.setItem('qa-new-window','true'))
   await page.reload()
-  await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
+  await page.getByRole('heading',{name:'截图与伤害',exact:true}).waitFor()
   assert.equal(await page.getByLabel('打开方案').inputValue(),'converted-sample')
+  await preview.locator('.region').waitFor()
+  await page.locator('.shot-values').getByText('10,288',{exact:true}).waitFor()
+  assert.equal(await history.count(),3)
+  assert.equal(await page.getByLabel('截图倒计时',{exact:true}).inputValue(),'1.5')
+  await page.screenshot({path:output+'/screenshots.png'})
+  await nav.getByRole('button',{name:'打桩测试'}).click()
+  assert.equal(await page.getByLabel('目标窗口',{exact:true}).inputValue(),'103')
+  assert.equal(await page.getByLabel('每组轮数',{exact:true}).inputValue(),'7')
+  assert.equal(await page.getByLabel('任务名称',{exact:true}).inputValue(),'装备对比草稿')
+  await axis.selectOption(presets[0].id)
+  await nav.getByRole('button',{name:'手打录制'}).click()
+  assert.equal(await recordingPage.getByLabel('本次起手武学',{exact:true}).inputValue(),'1')
+  assert.equal(await recordingPage.getByLabel('倒计时',{exact:true}).inputValue(),'2.5')
+  assert.equal(await recordingPage.getByLabel('同时录制鼠标视角',{exact:true}).isChecked(),true)
   assert.deepEqual(errors,[])
-  console.log('Headless Edge UI passed: title bar, presets, batch timing, delete/reconnect edges, recording, test arming, A/B, settlement, reload.')
+  console.log('Headless Edge UI passed: preset and axis switching, autosave and reopen, window matching, recording, test arming, auto capture, OCR selection and screenshot history.')
 } finally {
   await browser?.close()
   server.kill()
