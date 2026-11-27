@@ -1,4 +1,5 @@
 mod app;
+mod update;
 pub mod results;
 pub mod screenshot;
 pub mod store;

@@ -6,6 +6,7 @@ use crate::{
     results::*,
     screenshot::{self, ImageInfo, ImageReading, OcrArea, Region},
     store::{err, Store},
+    update,
 };
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -146,6 +147,7 @@ struct PreparedPlay {
 #[derive(Default)]
 struct Runtime {
     active: Option<(&'static str, Arc<AtomicBool>)>,
+    updating: bool,
     armed: Option<RecordRequest>,
     armed_play: Option<PreparedPlay>,
     controls: Controls,
@@ -175,6 +177,9 @@ fn done(app: &AppHandle, kind: &str, result: Result<String>, capture: Option<Res
     let _ = app.emit("operation", payload);
 }
 fn begin(rt: &mut Runtime, kind: &'static str) -> Result<Arc<AtomicBool>> {
+    if rt.updating {
+        return Err("正在安装更新".into());
+    }
     if rt.active.is_some() {
         return Err("请先完成当前录制、回放或截图".into());
     }
@@ -285,6 +290,9 @@ fn save_workspace(state: State<AppState>, key: String, value: Value) -> Result<(
 #[tauri::command]
 fn finish_close(window: WebviewWindow, state: State<AppState>) -> Result<()> {
     let mut rt = state.runtime.lock().map_err(err)?;
+    if rt.updating {
+        return Err("正在安装更新".into());
+    }
     if let Some((_, flag)) = &rt.active {
         flag.store(true, Ordering::Release);
         return Err("正在停止本轮操作，结束后即可关闭".into());
@@ -293,6 +301,27 @@ fn finish_close(window: WebviewWindow, state: State<AppState>) -> Result<()> {
     rt.armed_play = None;
     drop(rt);
     window.destroy().map_err(err)
+}
+#[tauri::command]
+async fn install_update(app: AppHandle, token: String, version: String) -> Result<()> {
+    let update = update::latest(&app, &token)
+        .await?
+        .filter(|update| update.version == version)
+        .ok_or("GitHub Release 已变更，请重新检查更新")?;
+    let state = app.state::<AppState>();
+    {
+        let mut rt = state.runtime.lock().map_err(err)?;
+        if rt.active.is_some() {
+            return Err("请先完成当前录制、回放或截图".into());
+        }
+        if rt.updating {
+            return Err("正在安装更新".into());
+        }
+        rt.updating = true;
+    }
+    let result = update.download_and_install(|_, _| {}, || {}).await;
+    state.runtime.lock().map_err(err)?.updating = false;
+    result.map_err(|_| "下载、验签或启动安装失败，请重试".into())
 }
 #[tauri::command]
 fn set_controls(
@@ -789,6 +818,7 @@ fn write_file(path: PathBuf, text: String) -> Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -799,6 +829,9 @@ pub fn run() {
                     let Ok(mut rt) = state.runtime.try_lock() else {
                         return;
                     };
+                    if rt.updating {
+                        return;
+                    }
                     let Ok([record, stop, test_start, test_stop]) = rt.controls.shortcuts() else {
                         return;
                     };
@@ -882,6 +915,8 @@ pub fn run() {
             save_project,
             save_workspace,
             finish_close,
+            update::check_update,
+            install_update,
             set_controls,
             arm_record,
             start_record,

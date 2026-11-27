@@ -260,6 +260,9 @@
   .shot-preview pre { margin: 6px 0; padding: 6px; background: var(--soft); border-radius: 5px; white-space: pre-wrap; }
   .overlay { position: fixed; z-index: 20; inset: 36px 0 0; display: grid; place-items: center; background: #27201660; }
   .dialog { width: min(420px, 90vw); border: 1px solid var(--border); border-radius: 11px; background: var(--panel); overflow: hidden; box-shadow: 0 16px 38px #3b281c35; }
+  .update-dialog { padding: 0; color: var(--text); }
+  .update-dialog::backdrop { background: #27201660; }
+  .update-dialog [role="status"]:empty { display: none; }
   .toast { z-index: 30; position: fixed; right: 20px; bottom: 42px; color: var(--green); background: var(--green-tint); border: 1px solid var(--green-line); padding: 7px 9px 7px 13px; min-height: 42px; max-width: 445px; border-radius: 8px; display: flex; gap: 8px; align-items: center; box-shadow: 0 6px 14px #56463120; }
   .toast.bad, .inline-error { color: var(--danger); }
   .toast.bad { border-color: #c79180; background: var(--danger-tint); }

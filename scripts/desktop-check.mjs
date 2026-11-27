@@ -58,6 +58,12 @@ try {
       metadata:{currentWindow:{label:'main'}},
       transformCallback(fn){ callbacks.set(++uid,fn);return uid },
       async invoke(cmd,args={}){
+        if (cmd==='plugin:app|version')return '0.1.4'
+        if (cmd==='check_update'){
+          if (args.token==='invalid') throw Error('GitHub 令牌无效')
+          return args.token==='current' ? null : '0.1.10'
+        }
+        if (cmd==='install_update'){mock.installVersion=args.version;return null}
         if (cmd==='plugin:window|is_maximized')return maximized
         if (cmd==='plugin:window|toggle_maximize'){maximized=!maximized;return null}
         if (cmd==='plugin:window|minimize'){mock.lastWindowCommand=cmd;return null}
@@ -189,6 +195,30 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
   await checkTopControls()
   await page.screenshot({path:output+'/workspace-1040.png'})
+  const updateButton=page.getByRole('button',{name:'软件更新',exact:true})
+  const updateDialog=page.getByRole('dialog',{name:'软件更新'})
+  const token=updateDialog.getByLabel('GitHub 只读令牌')
+  const checkUpdate=updateDialog.getByRole('button',{name:'检查更新'})
+  await updateButton.click()
+  await updateDialog.getByText('当前版本 v0.1.4').waitFor()
+  assert.ok(await checkUpdate.isDisabled())
+  await token.fill('invalid')
+  await checkUpdate.click()
+  await updateDialog.getByRole('alert').getByText('GitHub 令牌无效').waitFor()
+  await token.fill('current')
+  await token.press('Enter')
+  await updateDialog.getByText('已是最新版本').waitFor()
+  await token.fill('newer')
+  await checkUpdate.click()
+  await updateDialog.getByText('发现 v0.1.10。安装后将重新打开程序。').waitFor()
+  await page.screenshot({path:output+'/update-1040.png'})
+  await updateDialog.getByRole('button',{name:'下载并安装'}).click()
+  await page.waitForFunction(()=>window.__wbqa.installVersion==='0.1.10')
+  await updateDialog.getByRole('button',{name:'关闭',exact:true}).click()
+  await updateButton.click()
+  assert.equal(await token.inputValue(),'')
+  await token.press('Escape')
+  await updateDialog.waitFor({state:'hidden'})
   await page.setViewportSize({width:1440,height:860})
   const setNum=async(label,value)=>{
     const field=page.getByLabel(label,{exact:true})

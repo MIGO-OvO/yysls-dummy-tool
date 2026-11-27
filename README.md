@@ -4,11 +4,13 @@
 
 ## 安装和运行
 
-面向 Windows 10/11 x64。安装 `yysls-dummy-tool-0.1.3-windows-x64-setup.exe` 后，从开始菜单打开砺衡。启动时 Windows 会请求管理员权限。安装器会在缺少 WebView2 时安装运行时。安装包使用未签名的 NSIS 构建，可用 `SHA256SUMS.txt` 核对文件完整性。
+面向 Windows 10/11 x64。下载最新 Release 中的 `yysls-dummy-tool-<版本>-windows-x64-setup.exe`，安装后从开始菜单打开砺衡。启动时 Windows 会请求管理员权限。安装器会在缺少 WebView2 时安装运行时。安装包可用 `SHA256SUMS.txt` 核对，程序内更新另会校验安装包签名。
 
-- [GitHub 发行页](https://github.com/MIGO-OvO/yysls-dummy-tool/releases/tag/v0.1.3)
+- [GitHub 最新发行版](https://github.com/MIGO-OvO/yysls-dummy-tool/releases/latest)
 - [数据格式](docs/data-format.md)
 - [验证报告与前台验收步骤](docs/verification.md)
+
+从 v0.1.4 起，点击标题栏的云下载图标打开「软件更新」。仓库是私有的，请使用可访问此仓库、权限为 `Contents: Read-only` 的 GitHub 细粒度令牌。令牌在关闭更新窗口后清除。程序读取 GitHub 最新正式 Release 的版本标签，发现新版后可选择下载并安装。安装前会保存工作台改动，完成后重新打开程序。v0.1.3 及更早版本需先手动安装新版。
 
 ## 做一轮标准测试
 
@@ -60,6 +62,8 @@ npm run test:desktop
 ```
 
 `npm run test:desktop` 使用无窗口 Edge 渲染生产前端，默认将界面截图写入 `.work/screenshots`。需要先构建前端。本机数据库位于 `%LOCALAPPDATA%\io.github.migo-ovo.yysls-dummy-tool\workbench.sqlite`。关闭应用后可备份整个目录。
+
+发布时同步修改 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json` 的版本号，再推送对应的 `vX.Y.Z` 标签。GitHub Actions 构建 Windows x64 安装包，用仓库 Secret `TAURI_SIGNING_PRIVATE_KEY` 签名，上传安装包和 `.sig` 后发布 Release。后续版本须沿用同一签名密钥，才能让已安装版本验签。
 
 ## 官方资料
 

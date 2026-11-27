@@ -14,6 +14,7 @@ import type { Boot, Completion, Controls, KeymapConfig, Phase, PlayRequest, Proj
 import { blank, id, seconds } from './timing'
 import { Button, Field, IconButton } from './ui'
 import { WindowBar } from './WindowBar'
+import { UpdateDialog } from './UpdateDialog'
 import { chooseTarget, saveQueue, useSavedState, WorkspaceProvider, type SaveStatus, type Workspace } from './workspace'
 import './style.css'
 
@@ -69,6 +70,7 @@ function App() {
   const [clock, setClock] = useState(Date.now())
   const [preview, setPreview] = useState<RecordingPreview | null>(null)
   const [modal, setModal] = useState<'new' | 'rename' | 'copy' | null>(null)
+  const [showUpdate, setShowUpdate] = useState(false)
   const [draftName, setDraftName] = useState('')
   const projects = [...edits.values(), ...(boot?.projects.filter(p => !edits.has(p.id)) ?? [])]
   const catalog = [...projects, ...(boot?.presets.filter(p => !projects.some(saved => saved.id === p.id)) ?? [])]
@@ -256,7 +258,7 @@ function App() {
     await refresh()
   }
   return <WorkspaceProvider value={workspace}><div className="app">
-    <WindowBar guard={guard}/>
+    <WindowBar guard={guard} onUpdate={() => setShowUpdate(true)}/>
     <header className="topbar">
       <nav aria-label="工作台导航">{tabs.map(([key,label,Icon]) => <button key={key} type="button" className={page === key ? 'on' : ''}
         aria-current={page === key ? 'page' : undefined} onClick={() => setPage(key)}><Icon size={16}/>{label}</button>)}</nav>
@@ -347,6 +349,7 @@ function App() {
           await saves.flush();await call('capture_image', { target, delayMs });await refresh()
         })} />}
     </main>
+    {showUpdate && <UpdateDialog close={() => setShowUpdate(false)} active={!!active} flushInput={flushInput}/>}
     {message && <div className={`toast ${message.error ? 'bad' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}
       <IconButton label="关闭通知" onClick={() => setMessage(null)}><X size={15}/></IconButton></div>}
     {modal && <div className="overlay"><div className="dialog" role="dialog" aria-modal aria-label="管理方案"><div className="panel-title"><h2>{{ new:'新建空轴',rename:'重命名方案',copy:'另存为方案' }[modal]}</h2></div>

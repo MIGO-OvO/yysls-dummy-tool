@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Copy, Minus, Square, Swords, X } from 'lucide-react'
+import { CloudDownload, Copy, Minus, Square, Swords, X } from 'lucide-react'
 import type { Guard } from './ipc'
 
-export function WindowBar({ guard }: { guard: Guard }) {
+export function WindowBar({ guard, onUpdate }: { guard: Guard; onUpdate?: () => void }) {
   const current = useMemo(() => isTauri() ? getCurrentWindow() : null, [])
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
@@ -26,6 +26,7 @@ export function WindowBar({ guard }: { guard: Guard }) {
       <strong>砺衡</strong>
     </div>
     <div className="window-buttons">
+      {current && onUpdate && <button type="button" title="软件更新" aria-label="软件更新" onClick={onUpdate}><CloudDownload size={16}/></button>}
       <button type="button" title="最小化" aria-label="最小化" disabled={!current} onClick={() => guard(() => current?.minimize())}><Minus size={15}/></button>
       <button type="button" title={toggle} aria-label={toggle} disabled={!current} onClick={() => guard(async () => {
         if (!current) return
