@@ -4,9 +4,9 @@
 
 ## 安装和运行
 
-面向 Windows 10/11 x64。安装 `yysls-dummy-tool-0.1.2-windows-x64-setup.exe` 后，从开始菜单打开砺衡。启动时 Windows 会请求管理员权限。安装器会在缺少 WebView2 时安装运行时。安装包使用未签名的 NSIS 构建，可用 `SHA256SUMS.txt` 核对文件完整性。
+面向 Windows 10/11 x64。安装 `yysls-dummy-tool-0.1.3-windows-x64-setup.exe` 后，从开始菜单打开砺衡。启动时 Windows 会请求管理员权限。安装器会在缺少 WebView2 时安装运行时。安装包使用未签名的 NSIS 构建，可用 `SHA256SUMS.txt` 核对文件完整性。
 
-- [GitHub 发行页](https://github.com/MIGO-OvO/yysls-dummy-tool/releases/tag/v0.1.2)
+- [GitHub 发行页](https://github.com/MIGO-OvO/yysls-dummy-tool/releases/tag/v0.1.3)
 - [数据格式](docs/data-format.md)
 - [验证报告与前台验收步骤](docs/verification.md)
 
