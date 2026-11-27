@@ -93,7 +93,7 @@ impl Controls {
     }
     fn validate(&self, p: &Project) -> Result<()> {
         fn contains_key(step: &Step, code: &str) -> bool {
-            step.atoms.iter().any(|a| a.code == code)
+            (step.recorded_chord.is_empty() && step.atoms.iter().any(|a| a.code == code))
                 || step.body.iter().any(|child| contains_key(child, code))
         }
         for n in self.codes() {
@@ -211,11 +211,19 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
         )
     };
     let db = state.db.lock().map_err(err)?;
-    let records=db.list::<RecordingSession>("recording")?.into_iter().map(|s|{
-        let name=db.get::<String>("recording_name",&s.id)?.unwrap_or(s.name);
+    let sessions = db.list::<RecordingSession>("recording")?;
+    let records=sessions.iter().map(|s|{
+        let name=db.get::<String>("recording_name",&s.id)?.as_deref().unwrap_or(&s.name).to_owned();
         Ok(json!({"id":s.id,"name":name,"created_at":s.created_at,"duration_us":s.duration_us,"reason":s.reason,
             "count":s.raw.len(),"truncated":s.truncated,"motion":s.motion,"build":s.project.build.name}))
     }).collect::<Result<Vec<_>>>()?;
+    let sessions: std::collections::HashMap<_, _> =
+        sessions.iter().map(|s| (s.id.as_str(), s)).collect();
+    let mut projects = db.list::<Project>("project")?;
+    for project in &mut projects {
+        let session = recording::source_recording(project).and_then(|id| sessions.get(id).copied());
+        recording::upgrade_axis(project, session);
+    }
     let runs = db.list::<TestRun>("run")?;
     let mut images = db.images()?;
     for image in &mut images {
@@ -232,7 +240,7 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
         .map(|r| json!({"task_id":r.task_id,"round":r.round}))
         .collect();
     Ok(
-        json!({"presets":presets(),"projects":db.list::<Project>("project")?,"recordings":records,
+        json!({"presets":presets(),"projects":projects,"recordings":records,
         "tasks":db.list::<Task>("task")?,"runs":runs,"controls":controls,"warning":warning,
         "active":active,"armed_weapon":armed_weapon,"armed_test":armed_test,"images":images,
         "workspace":db.workspace()?}),
@@ -246,6 +254,21 @@ fn list_windows() -> Vec<Target> {
 fn validate_project(project: Project) -> Result<Value> {
     let plan = compile_draft(&project)?;
     Ok(json!({"duration_us":plan.duration_us,"count":plan.events.len()}))
+}
+#[tauri::command]
+fn prepare_axis(state: State<AppState>, mut project: Project) -> Result<Project> {
+    if let Some(id) =
+        recording::source_recording(&project).filter(|_| !project.rotation.recorded_chords)
+    {
+        let session = state
+            .db
+            .lock()
+            .map_err(err)?
+            .get::<RecordingSession>("recording", id)?;
+        recording::upgrade_axis(&mut project, session.as_ref());
+    }
+    compile_draft(&project)?;
+    Ok(project)
 }
 #[tauri::command]
 fn save_project(state: State<AppState>, project: Project) -> Result<Project> {
@@ -855,6 +878,7 @@ pub fn run() {
             bootstrap,
             list_windows,
             validate_project,
+            prepare_axis,
             save_project,
             save_workspace,
             finish_close,

@@ -26,6 +26,8 @@ export interface Step {
   down_order?: number
   up_order?: number
   weapon?: number
+  recorded_chord?: string[]
+  literal_input?: boolean
 }
 export interface Point { x: number; y: number }
 export interface Layout { positions: Record<string, Point>; viewport?: { x: number; y: number; zoom: number } | null }
@@ -39,6 +41,7 @@ export interface Rotation {
 }
 export interface BuildPreset { id: string; name: string; weapons: [string, string]; labels: [Record<string, string>, Record<string, string>]; sources: string[] }
 export interface Keymap { name: string; bindings: Record<string, string[]>; extra: string[] }
+export type KeymapConfig = Pick<Project, 'keymap' | 'keymap_profiles'>
 export interface Project {
   schema_version: number
   id: string

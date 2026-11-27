@@ -116,6 +116,7 @@ export function setAtoms(nodes: Step[], i: number, atoms: Atom[], mode: Mode) {
   const node = nodes[i]
   return replaceStep(nodes, i, {
     ...node, kind: 'combo', start_us: node.start_us + min, duration_us: max - min,
+    action: undefined, recorded_chord: undefined, literal_input: true,
     atoms: atoms.map(a => ({ ...a, at_us: a.at_us - min })),
   }, mode)
 }

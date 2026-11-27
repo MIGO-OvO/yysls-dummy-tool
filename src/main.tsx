@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { listen } from '@tauri-apps/api/event'
 import { isTauri } from '@tauri-apps/api/core'
@@ -10,7 +10,7 @@ import { Configuration, Records, WindowField } from './Configuration'
 import { TestLab } from './TestLab'
 import { Screenshots } from './Screenshots'
 import { call, download, pick, type Guard } from './ipc'
-import type { Boot, Completion, Controls, Phase, PlayRequest, Project, Recording, RecordingPreview, Target } from './types'
+import type { Boot, Completion, Controls, KeymapConfig, Phase, PlayRequest, Project, Recording, RecordingPreview, Target } from './types'
 import { blank, id, seconds } from './timing'
 import { Button, Field, IconButton } from './ui'
 import { WindowBar } from './WindowBar'
@@ -27,6 +27,12 @@ const headings = {
   editor: '排轴工作台', keys: '键位与流派', record: '手打录制', test: '打桩测试', results: '截图与伤害',
 }
 const phaseLabels = { play: '回放', record: '录制', image: '截图' }
+const keymapKey = (project: Project) => `keymap:${project.build.id}`
+function withKeymap(project: Project, config?: KeymapConfig): Project {
+  if (!config) return project
+  return { ...project, keymap_profiles: config.keymap_profiles,
+    keymap: { ...config.keymap, bindings: { ...project.keymap.bindings, ...config.keymap.bindings } } }
+}
 
 function App() {
   const [boot, setBoot] = useState<Boot | null>(null)
@@ -66,7 +72,9 @@ function App() {
   const [draftName, setDraftName] = useState('')
   const projects = [...edits.values(), ...(boot?.projects.filter(p => !edits.has(p.id)) ?? [])]
   const catalog = [...projects, ...(boot?.presets.filter(p => !projects.some(saved => saved.id === p.id)) ?? [])]
-  const project = catalog.find(p => p.id === projectId) ?? catalog[0]
+  const selected = catalog.find(p => p.id === projectId) ?? catalog[0]
+  const keymap = selected ? values[keymapKey(selected)] as KeymapConfig | undefined : undefined
+  const project = useMemo(() => withKeymap(selected, keymap), [selected, keymap])
   const [startingWeapon, setStartingWeapon] = useSavedState(`record-weapon:${project?.id}`, project?.rotation.starting_weapon ?? 0, workspace)
   const target = chooseTarget(windows, preferredTarget)
   const active = phase?.kind ?? boot?.active
@@ -96,6 +104,13 @@ function App() {
     writeProject(p)
     if (p.id === before.id) setHistory(h => ({ back: [...h.back.slice(-59), before], forward: [] }))
     else chooseProject(p)
+  }
+  const configureKeys = (config: KeymapConfig) => {
+    edit(keymapKey(project), () => config)
+    if (boot?.armed_test && config.keymap.bindings !== project.keymap.bindings) guard(async () => {
+      await call('disarm_play')
+      setBoot(old => old && { ...old, armed_test: null })
+    })
   }
   const updateLayout = (p: Project) => {
     const current = edited.current.get(p.id) ?? catalog.find(item => item.id === p.id)
@@ -195,7 +210,8 @@ function App() {
     saves.schedule('controls', async () => {
       if (workspaceRef.current.controls !== controls) return
       try {
-        const warning = await call<string>('set_controls', { controls, project: edited.current.get(project.id) ?? project })
+        const candidate = edited.current.get(project.id) ?? project
+        const warning = await call<string>('set_controls', { controls, project: withKeymap(candidate, workspaceRef.current[keymapKey(candidate)] as KeymapConfig | undefined) })
         setBoot(old => old && { ...old, controls, warning, armed_weapon: null, armed_test: null })
         setControlError('')
       } catch (error) { setControlError(String(error)) }
@@ -258,8 +274,7 @@ function App() {
           const path = await pick(['json'],'轴方案 JSON')
           if (!path) return
           const data = await call<Project>('read_json', { path })
-          const imported = { ...data, id:id() }
-          await call('validate_project', { project:imported })
+          const imported = await call<Project>('prepare_axis', { project: { ...data, id:id() } })
           writeProject(imported);chooseProject(imported);setPage('editor')
         })}><Upload size={16}/></IconButton>
         <IconButton label="导出轴方案" onClick={() => guard(async () => {
@@ -291,7 +306,7 @@ function App() {
           <optgroup label="我的方案">{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
           <optgroup label="内置示例">{boot.presets.filter(p => !projects.some(s => s.id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
         </select>
-        <span className="edited" role="status">{status.saving ? '正在自动保存…' : status.error ? '保存失败' : projects.some(p => p.id === project.id) ? '已自动保存' : '内置示例'}</span>
+        <span className="edited" role="status">{status.saving ? '正在自动保存…' : status.error ? '保存失败' : keymap || projects.some(p => p.id === project.id) ? '已自动保存' : '内置示例'}</span>
         <span className="spacer"/><Button icon={<FilePlus2 size={14}/>} onClick={() => openModal('new')}>新建空轴</Button>
         <Button onClick={() => openModal('rename')}>重命名</Button><Button onClick={() => openModal('copy')}>另存为</Button>
       </div>
@@ -304,7 +319,7 @@ function App() {
         {phase.state === 'countdown' && <span>请切到所选目标窗口</span>}</div>}
       {page === 'editor' && <Editor key={project.id} project={project} commit={commit} layout={updateLayout} guard={guard}
         undo={undo} redo={redo} canUndo={!!history.back.length} canRedo={!!history.forward.length} phase={phase}/>}
-      {page === 'keys' && <Configuration key={project.id} project={project} controls={controls ?? boot.controls} commit={commit} guard={guard}
+      {page === 'keys' && <Configuration key={project.id} project={project} controls={controls ?? boot.controls} commit={commit} setKeymap={configureKeys} guard={guard}
         saveControls={setControls} controlsPending={pendingControls} controlError={controlError} busy={!!active} />}
       {page === 'record' && <Records records={boot.recordings} chosen={recordId} choose={setRecordId} preview={preview} delay={delay} setDelay={setDelay}
         targetUI={targetUI} motion={motion} setMotion={setMotion} running={active === 'record'} armedWeapon={boot.armed_weapon} controls={boot.controls} stop={stop} guard={guard}
@@ -315,7 +330,9 @@ function App() {
           const data = await refresh();notify(`录制已就绪。切到目标窗口后按 F${data.controls.record}`)
         })}
         convert={(key,from,to) => guard(async () => {
-          const next = await call<Project>('convert_recording', { id:key, fromUs:from, toUs:to })
+          const recorded = await call<Project>('convert_recording', { id:key, fromUs:from, toUs:to })
+          const current = workspaceRef.current[keymapKey(recorded)] as KeymapConfig | undefined
+          const next = withKeymap(recorded, current ?? (project.build.id === recorded.build.id ? { keymap: project.keymap, keymap_profiles: project.keymap_profiles } : undefined))
           writeProject(next);chooseProject(next);setPage('editor');notify('已生成编辑副本')
         })}
         rename={(key,name) => guard(async () => { await call('rename_recording', { id:key,name });await refresh() })}
@@ -326,7 +343,7 @@ function App() {
           const key = await call<string>('import_recording', { recording:data })
           await refresh();setRecordId(key);notify('已导入原始录制')
         })} />}
-      {page === 'test' && <TestLab key={project.id} project={project} projects={projects} tasks={boot.tasks} runs={boot.runs}
+      {page === 'test' && <TestLab key={project.id} project={project} projects={projects.map(p => withKeymap(p, values[keymapKey(p)] as KeymapConfig | undefined))} tasks={boot.tasks} runs={boot.runs}
         target={target} targetUI={targetUI} guard={guard} active={!!active} refresh={refresh} play={play}
         controls={boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}/>}
       {page === 'results' && <Screenshots images={boot.images} selected={imageId} select={setImageId} guard={guard}

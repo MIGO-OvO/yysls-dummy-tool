@@ -93,6 +93,7 @@ try {
         if (cmd==='list_windows')return [{hwnd:100,pid:201,title:'燕云十六声 - Microsoft Edge'},
           {hwnd:read('new-window',false)?103:101,pid:202,title:'本地接收器 · 界面测试'}, {hwnd:102,pid:203,title:'燕云十六声'}]
         if (cmd==='validate_project')return { count:4,duration_us:4_000_000 }
+        if (cmd==='prepare_axis')return cloned(args.project)
         if (cmd==='save_project'){
           mock.projects=[cloned(args.project),...mock.projects.filter(p=>p.id!==args.project.id)]
           persist('projects')
@@ -123,7 +124,12 @@ try {
           const draft=cloned(recording.project)
           draft.id='converted-sample'
           draft.name='录制副本 · 界面测试'
-          draft.rotation.nodes.at(-1).start_us=args.toUs-args.fromUs
+          const nodes=draft.rotation.nodes
+          const end=nodes.at(-1)
+          end.start_us=args.toUs-args.fromUs
+          nodes.at(-2).next='recorded-wheel'
+          nodes.splice(-1,0,{id:'recorded-wheel',kind:'combo',label:'滚轮切换 → 十方破阵',start_us:end.start_us,duration_us:0,
+            next:end.id,action:'switch_scroll',recorded_chord:['WheelDown'],atoms:[{at_us:0,order:17,op:'wheel',code:'WheelDown',value:-120}]})
           return draft
         }
         if (cmd==='save_task'){mock.tasks.unshift(cloned(args.task));persist('tasks');return cloned(args.task)}
@@ -290,6 +296,21 @@ try {
   await page.getByRole('button',{name:'生成可编辑轴'}).click()
   await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
   await page.waitForFunction(()=>window.__wbqa.projects.some(p=>p.id==='converted-sample'))
+  const axis=page.getByLabel('打开方案',{exact:true})
+  await node('recorded-wheel').locator('[title="WheelDown"]').waitFor()
+  await axis.selectOption(presets[0].id)
+  await nav.getByRole('button',{name:'键位与流派'}).click()
+  const scrollBinding=page.getByRole('textbox',{name:'滚轮切换武器',exact:true})
+  await scrollBinding.fill('WheelLeft')
+  await scrollBinding.press('Enter')
+  await axis.selectOption('converted-sample')
+  await nav.getByRole('button',{name:'节点排轴'}).click()
+  await node('recorded-wheel').locator('[title="WheelLeft"]').waitFor()
+  await node('recorded-wheel').click()
+  assert.match(await page.getByRole('textbox',{name:'录制原子事件'}).inputValue(), /WheelDown -120/)
+  await page.waitForFunction(key=>window.__wbqa.workspace[key]?.keymap.bindings.switch_scroll[0]==='WheelLeft',`keymap:${presets[0].build.id}`)
+  await page.reload()
+  await node('recorded-wheel').locator('[title="WheelLeft"]').waitFor()
   await nav.getByRole('button',{name:'打桩测试'}).click()
   await page.getByLabel('目标窗口',{exact:true}).selectOption('101')
   await page.getByRole('button',{name:'A/B 交替'}).click()
@@ -304,7 +325,6 @@ try {
   await setNum('执行倒计时','4.5')
   await setNum('结算截图延时','1.8')
   await page.waitForFunction(()=>window.__wbqa.workspace['test:converted-sample']?.a.stats==='会心 +12')
-  const axis=page.getByLabel('打开方案',{exact:true})
   await axis.selectOption(presets[0].id)
   assert.ok(await page.getByRole('button',{name:'单轮',exact:true}).evaluate(button=>button.classList.contains('on')))
   await axis.selectOption('converted-sample')
@@ -314,6 +334,7 @@ try {
   assert.equal(await affixes.inputValue(),'会心 +12')
   await page.getByRole('button',{name:'保存任务快照'}).click()
   await page.getByText('下一轮 A · 装备 A · 裂石·钧').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.__wbqa.tasks[0].a.project.keymap.bindings.switch_scroll),['WheelLeft'])
   await page.getByLabel('装备与准备状态已就绪').check()
   await page.getByRole('button',{name:'准备 F10 启动',exact:true}).click()
   await page.getByText(/已准备 · 本地接收器/).waitFor()

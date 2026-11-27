@@ -108,6 +108,10 @@ fn role(action: &str) -> &str {
         _ => action,
     }
 }
+
+fn semantic(binding: Option<(&str, usize)>) -> Option<(&str, usize)> {
+    binding.filter(|(action, _)| !matches!(*action, "follow" | "alt_follow" | "heavy_follow"))
+}
 #[derive(Clone, Copy, Serialize)]
 pub struct WeaponTrace {
     pub before: usize,
@@ -170,6 +174,97 @@ pub fn weapon_trace(s: &RecordingSession, limit: usize) -> Vec<WeaponTrace> {
         .collect()
 }
 
+pub fn source_recording(p: &Project) -> Option<&str> {
+    let (id, _) = p
+        .rotation
+        .source
+        .strip_prefix("录制 ")?
+        .split_once("，范围 ")?;
+    Some(id)
+}
+
+pub fn upgrade_axis(p: &mut Project, session: Option<&RecordingSession>) {
+    if p.rotation.recorded_chords || source_recording(p).is_none() {
+        return;
+    }
+    let mut map = session.map_or_else(|| p.keymap.clone(), |s| s.project.keymap.clone());
+    map.fill_recording_bindings();
+    let captured: HashMap<_, _> = session
+        .into_iter()
+        .flat_map(|s| {
+            s.raw
+                .iter()
+                .zip(contexts(s, &map))
+                .filter_map(|(raw, context)| {
+                    let (action, _) = semantic(context.binding)?;
+                    Some((raw.input.order, (action, &raw.input)))
+                })
+        })
+        .collect();
+    fn bind(
+        nodes: &mut [Step],
+        map: &Keymap,
+        build: &BuildPreset,
+        captured: &HashMap<u64, (&str, &Atom)>,
+        current: &mut Keymap,
+    ) {
+        for n in nodes {
+            bind(&mut n.body, map, build, captured, current);
+            if n.kind != Kind::Combo || n.literal_input || !n.recorded_chord.is_empty() {
+                continue;
+            }
+            let Some((first, _)) = n.recorded_trigger() else {
+                continue;
+            };
+            let label = n.label.strip_suffix("（补松开）").unwrap_or(&n.label);
+            let matching = |action: &str| {
+                label == role(action)
+                    || build
+                        .labels
+                        .iter()
+                        .any(|labels| labels.get(action).is_some_and(|name| name == label))
+                    || (matches!(action, "switch" | "switch_scroll")
+                        && label
+                            .strip_prefix(role(action))
+                            .is_some_and(|tail| tail.starts_with(" → ")))
+            };
+            let action = captured
+                .get(&first.order)
+                .filter(|(_, raw)| {
+                    raw.op == first.op && raw.code == first.code && raw.value == first.value
+                })
+                .map(|(action, _)| *action)
+                .or_else(|| {
+                    // Exchanged axes may not include the original recording.
+                    let mut candidates = map.bindings.iter().filter(|(action, chord)| {
+                        semantic(Some((action, chord.len()))).is_some()
+                            && chord.last() == Some(&first.code)
+                            && matching(action)
+                    });
+                    let (action, _) = candidates.next()?;
+                    candidates.next().is_none().then_some(action.as_str())
+                });
+            if let Some(action) = action {
+                n.action = action.into();
+                n.recorded_chord = map.bindings[action].clone();
+                current
+                    .bindings
+                    .entry(action.into())
+                    .or_insert_with(|| n.recorded_chord.clone());
+            }
+        }
+    }
+    bind(
+        &mut p.rotation.nodes,
+        &map,
+        &p.build,
+        &captured,
+        &mut p.keymap,
+    );
+    p.keymap.fill_recording_bindings();
+    p.rotation.recorded_chords = true;
+}
+
 pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     if from < 0 || to < from || to > s.duration_us || to > MAX_US {
         return Err("裁剪范围超出录制时长".into());
@@ -194,9 +289,7 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
         }
         last_order = last_order.max(a.order);
         let time = (a.at_us - from).max(0);
-        let semantic = context
-            .binding
-            .filter(|(action, _)| !matches!(*action, "follow" | "alt_follow" | "heavy_follow"));
+        let semantic = semantic(context.binding);
         let label = semantic.map(|(action, _)| {
             if weapon.switches > 0 {
                 let name = if a.op == Op::Wheel {
@@ -223,8 +316,10 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
                     time,
                     0,
                 );
-                if let Some((action, 1)) = semantic {
-                    node.kind = Kind::Action;
+                if let Some((action, length)) = semantic {
+                    if length == 1 {
+                        node.kind = Kind::Action;
+                    }
                     node.action = action.into();
                 }
                 if semantic.is_some_and(|(action, _)| {
@@ -288,6 +383,9 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
                     time,
                     0,
                 );
+                if let Some((action, _)) = semantic {
+                    n.action = action.into();
+                }
                 n.atoms.push(atom);
                 nodes.push(n);
             }
@@ -298,7 +396,6 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     for (key, index) in unfinished.into_iter().rev() {
         let n = &mut nodes[index];
         n.kind = Kind::Combo;
-        n.action.clear();
         n.duration_us = to - from - n.start_us;
         last_order += 1;
         let mut up = Atom::key(n.duration_us, last_order, Op::Up, &key);
@@ -310,10 +407,11 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     for n in &mut nodes {
         if n.kind == Kind::Action && n.atoms.iter().any(|a| a.repaired) {
             n.kind = Kind::Combo;
-            n.action.clear();
         }
         if n.kind == Kind::Action {
             n.atoms.clear();
+        } else if let Some(chord) = keymap.bindings.get(&n.action) {
+            n.recorded_chord = chord.clone();
         }
     }
     nodes.insert(0, Step::new(Kind::Start, "开始", 0, 0));
@@ -329,6 +427,7 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     p.rotation.starting_weapon = starting_weapon;
     p.rotation.nodes = nodes;
     p.rotation.layout = Layout::default();
+    p.rotation.recorded_chords = true;
     p.rotation.source = format!("录制 {}，范围 {}–{} µs", s.id, from, to);
     p.rotation.calibration = "手打录制，技能效果待核对".into();
     compile(&p)?;

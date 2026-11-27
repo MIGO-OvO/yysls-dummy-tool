@@ -151,6 +151,155 @@ fn walks_and_camera_motion_keep_exact_events_while_only_switch_inputs_change_wea
         .iter()
         .all(|event| event.code != "K9"));
 }
+
+#[test]
+fn legacy_recorded_axis_replays_with_the_current_keys() {
+    use yysls_dummy_tool::recording::{mark_raw, upgrade_axis};
+    let mut session: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    session.project.keymap = keymap_presets()[0].clone();
+    session
+        .project
+        .keymap
+        .bindings
+        .insert("art1".into(), vec!["K162".into(), "K69".into()]);
+    session
+        .project
+        .keymap
+        .bindings
+        .insert("art2".into(), vec!["K160".into(), "K50".into()]);
+    let mut raw: Vec<_> = [
+        (10, Op::Down, "K81"),
+        (15, Op::Up, "K81"),
+        (20, Op::Down, "K162"),
+        (30, Op::Down, "K69"),
+        (40, Op::Up, "K69"),
+        (50, Op::Up, "K162"),
+        (60, Op::Wheel, "WheelDown"),
+        (65, Op::Wheel, "WheelDown"),
+        (68, Op::Wheel, "WheelDown"),
+        (70, Op::Down, "K87"),
+        (75, Op::Move, "Move"),
+        (80, Op::Up, "K87"),
+        (90, Op::Down, "M4"),
+        (91, Op::Down, "K160"),
+        (92, Op::Down, "K50"),
+        (94, Op::Up, "K50"),
+        (96, Op::Up, "K160"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (at, op, code))| Atom::key(at * 1000, i as u64, op, code))
+    .collect();
+    raw[6].value = -60;
+    raw[7].value = -60;
+    raw[8].value = -240;
+    raw[10].dx = 4;
+    (session.raw, session.truncated) = mark_raw(raw.clone());
+    let mut legacy = convert(&session, 0, 100_000).unwrap();
+    let original = compile(&legacy).unwrap().events;
+    assert_eq!(&original[..raw.len()], raw);
+    assert!(original.last().unwrap().repaired);
+    legacy.rotation.recorded_chords = false;
+    for node in &mut legacy.rotation.nodes {
+        if node.kind == Kind::Combo {
+            node.action.clear();
+            node.recorded_chord.clear();
+        }
+    }
+    let mut exported = legacy.clone();
+    upgrade_axis(&mut exported, None);
+    assert_eq!(compile(&exported).unwrap().events, original);
+    assert!(exported
+        .rotation
+        .nodes
+        .iter()
+        .any(|n| n.action == "art1" && !n.recorded_chord.is_empty()));
+    let layout = serde_json::to_value(&legacy.rotation.layout).unwrap();
+    let node_times: Vec<_> = legacy
+        .rotation
+        .nodes
+        .iter()
+        .map(|n| (n.id.clone(), n.start_us, n.duration_us))
+        .collect();
+    // The edited scheme may already have stopped matching the original raw trigger.
+    for (action, keys) in [
+        ("skill", vec!["M5"]),
+        ("art1", vec!["K164", "K70"]),
+        ("switch_scroll", vec!["WheelUp"]),
+        ("move_forward", vec!["K38"]),
+        ("dodge", vec!["K165"]),
+    ] {
+        legacy
+            .keymap
+            .bindings
+            .insert(action.into(), keys.into_iter().map(str::to_owned).collect());
+    }
+    upgrade_axis(&mut legacy, Some(&session));
+    let plan = compile(&legacy).unwrap();
+    assert_eq!(plan.duration_us, 100_000);
+    assert_eq!(
+        serde_json::to_value(&legacy.rotation.layout).unwrap(),
+        layout
+    );
+    assert_eq!(
+        legacy
+            .rotation
+            .nodes
+            .iter()
+            .map(|n| (n.id.clone(), n.start_us, n.duration_us))
+            .collect::<Vec<_>>(),
+        node_times
+    );
+    let strokes: Vec<_> = plan
+        .events
+        .iter()
+        .map(|a| (a.at_us / 1000, a.op, a.code.as_str(), a.value))
+        .collect();
+    assert_eq!(
+        strokes,
+        [
+            (10, Op::Down, "M5", 0),
+            (15, Op::Up, "M5", 0),
+            (30, Op::Down, "K164", 0),
+            (30, Op::Down, "K70", 0),
+            (40, Op::Up, "K70", 0),
+            (40, Op::Up, "K164", 0),
+            (60, Op::Wheel, "WheelUp", 60),
+            (65, Op::Wheel, "WheelUp", 60),
+            (68, Op::Wheel, "WheelUp", 240),
+            (70, Op::Down, "K38", 0),
+            (75, Op::Move, "Move", 0),
+            (80, Op::Up, "K38", 0),
+            (90, Op::Down, "M4", 0),
+            (91, Op::Down, "K165", 0),
+            (92, Op::Down, "K160", 0),
+            (92, Op::Down, "K50", 0),
+            (94, Op::Up, "K50", 0),
+            (94, Op::Up, "K160", 0),
+            (96, Op::Up, "K165", 0),
+            (100, Op::Up, "M4", 0),
+        ]
+    );
+    assert_eq!(plan.events[10].dx, 4);
+    let mut reopened: Project =
+        serde_json::from_value(serde_json::to_value(&legacy).unwrap()).unwrap();
+    reopened
+        .keymap
+        .bindings
+        .insert("switch_scroll".into(), vec!["K84".into()]);
+    let presses: Vec<_> = compile(&reopened)
+        .unwrap()
+        .events
+        .into_iter()
+        .filter(|a| a.code == "K84" && a.op == Op::Down)
+        .map(|a| a.at_us)
+        .collect();
+    assert_eq!(presses, [65_000, 68_000, 68_000]);
+    reopened.keymap = session.project.keymap.clone();
+    assert_eq!(compile(&reopened).unwrap().events, original);
+}
+
 #[test]
 fn recording_roundtrip_through_sqlite_preserves_input_and_order() {
     let session: RecordingSession =

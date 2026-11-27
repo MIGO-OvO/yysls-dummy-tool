@@ -59,6 +59,8 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
   const initialFit = useRef(!view.viewport)
   const clipboard = useRef<Step[]>([])
   const current = nodes.find(n => n.id === selected.at(-1))
+  const nodeChord = (n: Step) => n.kind === 'action' || n.recorded_chord?.length
+    ? chordLabel(project.keymap.bindings[n.action ?? '']) : undefined
   const index = nodes.findIndex(n => n === current)
   const positions = useMemo(() => ({ ...arrange(nodes), ...view.positions, ...drag }), [nodes, view.positions, drag])
   const duration = nodes.at(-1)?.start_us ?? 0
@@ -91,6 +93,7 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
     if (kind === 'wait') append([step(kind, '等待', 0, 500_000)])
     if (kind === 'combo') {
       const n = step(kind, '组合输入', 0, 60_000)
+      n.literal_input = true
       n.atoms = [{ at_us: 0, order: 0, op: 'down', code: 'K162' }, { at_us: 0, order: 1, op: 'down', code: 'K69' },
         { at_us: 60_000, order: 2, op: 'up', code: 'K69' }, { at_us: 60_000, order: 3, op: 'up', code: 'K162' }]
       append([n])
@@ -145,9 +148,8 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
     }
     return { id: n.id, type: 'step', position: p, selected: selected.includes(n.id), data: {
       step: n, index: i, enter: port(before, Position.Left), exit: port(after, Position.Right),
-      detail: n.weapon != null ? project.build.weapons[n.weapon]
-        : n.kind === 'loop' ? `×${n.count}` : n.kind === 'action' ? chordLabel(project.keymap.bindings[n.action ?? ''])
-        : n.duration_us ? `${fmt(ms(n.duration_us))} ms` : '',
+      detail: [nodeChord(n), n.weapon != null ? project.build.weapons[n.weapon] : undefined].filter(Boolean).join(' · ')
+        || (n.kind === 'loop' ? `×${n.count}` : n.duration_us ? `${fmt(ms(n.duration_us))} ms` : ''),
       glowing: phase?.kind === 'play' && phase.state === 'active' && phase.elapsed_us >= n.start_us && phase.elapsed_us <= endAt(n),
     } }
   })
@@ -275,7 +277,7 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
                 onValue={n => guard(() => update(editTime(nodes, index, 'animation', us(n), mode)))} />}
             </div>
             {current.kind === 'combo' && <Atoms key={current.id} draftKey={`atoms:${project.id}:${current.id}`} atoms={current.atoms ?? []}
-              onApply={atoms => update(setAtoms(nodes, index, atoms, mode))} />}
+              chord={nodeChord(current)} onApply={atoms => update(setAtoms(nodes, index, atoms, mode))} />}
             {current.kind === 'loop' && <Loop projectId={project.id} node={current} keys={project.keymap.bindings}
               onApply={(body, count, gap) => guard(() => update(setLoop(nodes, index, body, count, gap, mode)))} />}
           </div>
@@ -327,7 +329,7 @@ function BatchTiming({ projectId, nodes, keymap, mode, onApply }: {
   </div>
 }
 
-function Atoms({ draftKey, atoms, onApply }: { draftKey: string; atoms: Atom[]; onApply: (atoms: Atom[]) => void }) {
+function Atoms({ draftKey, atoms, chord, onApply }: { draftKey: string; atoms: Atom[]; chord?: string; onApply: (atoms: Atom[]) => void }) {
   const [error, setError] = useState('')
   const base = atoms.map(a => [
     ms(a.at_us), a.order, a.op, a.code, a.op === 'wheel' ? a.value : a.op === 'move' ? `${a.dx} ${a.dy}` : '', a.repaired ? 'repaired' : '',
@@ -335,8 +337,10 @@ function Atoms({ draftKey, atoms, onApply }: { draftKey: string; atoms: Atom[]; 
   const [draft, setDraft] = useSavedState<{ base: string; text: string } | null>(draftKey, null)
   const text = draft?.base === base ? draft.text : base
   return <div className="atom-editor">
-    <Field label="原子事件"><textarea rows={5} value={text} onChange={e => setDraft({ base, text: e.target.value })} spellCheck={false} /></Field>
+    {chord && <div className="between"><span>当前回放键位</span><kbd>{chord}</kbd></div>}
+    <Field label={chord ? '录制原子事件' : '原子事件'}><textarea rows={5} value={text} onChange={e => setDraft({ base, text: e.target.value })} spellCheck={false} /></Field>
     <small>每行填写 毫秒、顺位、事件、键码。滚轮附滚动量，Move 附 dx dy。repaired 标记补齐事件。</small>
+    {chord && <small>应用原子事件后，此节点按填写的键码回放。</small>}
     {error && <div className="inline-error">{error}</div>}
     <Button onClick={() => {
       try {
@@ -370,10 +374,12 @@ function Loop({ projectId, node, keys, onApply }: { projectId: string; node: Ste
         {Object.keys(keys).map(k => <option key={k} value={k}>{common[k] ?? k}</option>)}</select>}
       <div className="number-grid"><NumberField label="片段起点" unit="ms" min={0} value={ms(n.start_us)} onValue={v => change(i, { ...n, start_us: us(v) })} />
         {n.kind !== 'combo' && <NumberField label="片段时长" unit="ms" min={0} value={ms(n.duration_us)} onValue={v => change(i, { ...n, duration_us: us(v) })} />}</div>
-      {n.kind === 'combo' && <Atoms draftKey={`atoms:${projectId}:${n.id}`} atoms={n.atoms ?? []} onApply={atoms => {
+      {n.kind === 'combo' && <Atoms draftKey={`atoms:${projectId}:${n.id}`} atoms={n.atoms ?? []}
+        chord={n.recorded_chord?.length ? chordLabel(keys[n.action ?? '']) : undefined} onApply={atoms => {
         const min = Math.min(...atoms.map(a => a.at_us))
         const max = Math.max(...atoms.map(a => a.at_us))
-        if (atoms.length && min >= 0) change(i, { ...n, start_us: n.start_us + min, duration_us: max - min, atoms: atoms.map(a => ({ ...a, at_us: a.at_us - min })) })
+        if (atoms.length && min >= 0) change(i, { ...n, action: undefined, recorded_chord: undefined, literal_input: true,
+          start_us: n.start_us + min, duration_us: max - min, atoms: atoms.map(a => ({ ...a, at_us: a.at_us - min })) })
       }} />}
     </div>)}
     <div className="row"><Button icon={<Plus size={14} />} onClick={() => apply([...body, { ...step('action', '轻击', Math.max(0, ...body.map(endAt)) + 100_000, 60_000), action: 'light' }])}>动作</Button>

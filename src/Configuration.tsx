@@ -3,7 +3,7 @@ import { Download, Gamepad2, Keyboard, Mouse, Plus, RefreshCw, Settings2, Swords
 import { call, download, pick, type Guard } from './ipc'
 import { chordLabel, common, keyCode, keyboardCode, keyLabel, keymapPresets, movementActions, recordingDefaults } from './keys'
 import { id, ms, seconds, us } from './timing'
-import type { Controls, Keymap, Project, RecordingPreview, RecordSummary, Target } from './types'
+import type { Controls, Keymap, KeymapConfig, Project, RecordingPreview, RecordSummary, Target } from './types'
 import { Button, Empty, Field, IconButton, NumberField, fmt, stamp } from './ui'
 import { useSavedState } from './workspace'
 
@@ -17,8 +17,9 @@ export function WindowField({ targets, target, onChange, refresh }: {
   </select></Field><IconButton label="刷新窗口" onClick={refresh}><RefreshCw size={15} /></IconButton></div>
 }
 
-export function Configuration({ project, commit, controls, saveControls, controlsPending, controlError, busy, guard }: {
+export function Configuration({ project, commit, setKeymap, controls, saveControls, controlsPending, controlError, busy, guard }: {
   project: Project; commit: (p: Project) => void; controls: Controls; saveControls: (c: Controls) => void; guard: Guard
+  setKeymap: (config: KeymapConfig) => void
   controlsPending: boolean; controlError: string; busy: boolean
 }) {
   const schemes = project.keymap_profiles ?? { active: '', inactive: {} }
@@ -30,9 +31,10 @@ export function Configuration({ project, commit, controls, saveControls, control
   const bindings = { ...recordingDefaults, ...project.keymap.bindings }
   const actions = [...new Set([...Object.keys(common).filter(action => action in bindings), ...Object.keys(bindings)])]
   useEffect(() => { setExtra(project.keymap.extra.map(keyLabel).join(', ')) }, [project.keymap.extra])
-  const bind = (action: string, values: string[]) => commit({ ...project, keymap: { ...project.keymap, bindings: { ...project.keymap.bindings, [action]: values } } })
+  const updateKeymap = (keymap: Keymap) => setKeymap({ keymap, keymap_profiles: project.keymap_profiles })
+  const bind = (action: string, values: string[]) => updateKeymap({ ...project.keymap, bindings: { ...project.keymap.bindings, [action]: values } })
   const usePreset = (preset: Keymap) => {
-    if (activePreset === preset.name) return
+    if (activePreset === preset.name) { updateKeymap(project.keymap);return }
     const keymap = schemes.inactive[preset.name] ?? {
       name: preset.name, bindings: { ...project.keymap.bindings, ...preset.bindings },
       extra: [...new Set([...preset.extra, ...project.keymap.extra])],
@@ -40,7 +42,7 @@ export function Configuration({ project, commit, controls, saveControls, control
     const inactive = { ...schemes.inactive }
     if (activePreset) inactive[activePreset] = project.keymap
     delete inactive[preset.name]
-    commit({ ...project, keymap, keymap_profiles: { active: preset.name, inactive } })
+    setKeymap({ keymap, keymap_profiles: { active: preset.name, inactive } })
   }
   const updateBuild = (fn: (b: Project['build']) => Project['build']) => commit({ ...project, build: fn(project.build) })
   const label = (weapon: number, action: string, value: string) => updateBuild(b => {
@@ -56,7 +58,8 @@ export function Configuration({ project, commit, controls, saveControls, control
       if (file.schema_version !== 1 || file.kind !== kind) throw Error('请选择对应类型的配置文件')
       const next = { ...project, [kind]: file.value, template_version: kind === 'build' ? (file.template_version ?? 'custom-1') : project.template_version }
       await call('validate_project', { project: next })
-      commit(kind === 'keymap' ? { ...next, keymap_profiles: { ...schemes, active: '' } } : next)
+      if (kind === 'keymap') setKeymap({ keymap: next.keymap, keymap_profiles: { ...schemes, active: '' } })
+      else commit(next)
     } else {
       await download(`${project.name}-${kind}.json`, JSON.stringify({ schema_version: 1, kind, game_version: project.game_version,
         template_version: project.template_version, created_at: project.created_at, updated_at: new Date().toISOString(), value: project[kind] }, null, 2))
@@ -74,7 +77,7 @@ export function Configuration({ project, commit, controls, saveControls, control
               onClick={() => usePreset(preset)}><Icon size={17}/><b>{preset.name}</b></button>
           })}
         </div>
-        <Field label="键位方案名称"><input value={project.keymap.name} onChange={e => commit({ ...project, keymap: { ...project.keymap, name: e.target.value } })} /></Field>
+        <Field label="键位方案名称"><input value={project.keymap.name} onChange={e => updateKeymap({ ...project.keymap, name: e.target.value })} /></Field>
         <div className="bindings">
           {actions.map(action => <div className="binding-row" key={action}>
             <b>{common[action] ?? action}</b><Binding label={common[action] ?? action} value={bindings[action]} onChange={v => bind(action, v)} guard={guard} />
@@ -88,7 +91,7 @@ export function Configuration({ project, commit, controls, saveControls, control
           })}>添加动作</Button></div>
         <Field label="额外录制键位"><input value={extra} onChange={e => setExtra(e.target.value)} onBlur={() => guard(() => {
           const next = extra.split(',').map(s => s.trim()).filter(Boolean).map(keyCode)
-          if (next.join(',') !== project.keymap.extra.join(',')) commit({ ...project, keymap: { ...project.keymap, extra: [...new Set(next)] } })
+          if (next.join(',') !== project.keymap.extra.join(',')) updateKeymap({ ...project.keymap, extra: [...new Set(next)] })
         })} /></Field>
       </div>
     </section>

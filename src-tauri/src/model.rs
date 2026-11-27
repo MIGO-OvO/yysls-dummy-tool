@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub type Result<T> = std::result::Result<T, String>;
 pub const MAX_US: i64 = 3_600_000_000;
@@ -132,6 +132,10 @@ pub struct Step {
     pub up_order: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recorded_chord: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub literal_input: bool,
 }
 impl Step {
     pub fn new(kind: Kind, label: impl Into<String>, start_us: i64, duration_us: i64) -> Self {
@@ -151,6 +155,18 @@ impl Step {
             down_order: 0,
             up_order: 0,
             weapon: None,
+            recorded_chord: vec![],
+            literal_input: false,
+        }
+    }
+
+    pub(crate) fn recorded_trigger(&self) -> Option<(&Atom, &Atom)> {
+        match self.atoms.as_slice() {
+            [a] if a.op == Op::Wheel => Some((a, a)),
+            [down, up] if down.op == Op::Down && up.op == Op::Up && down.code == up.code => {
+                Some((down, up))
+            }
+            _ => None,
         }
     }
 }
@@ -183,6 +199,8 @@ pub struct Rotation {
     pub source: String,
     pub nodes: Vec<Step>,
     pub layout: Layout,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recorded_chords: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
@@ -337,6 +355,16 @@ fn expand(
 ) -> Result<i64> {
     let mut max_end = 0;
     let mut previous = 0;
+    let unused_prefixes = unused_recorded_prefixes(nodes, map);
+    let mut partial_scroll = HashMap::new();
+    let track_keys = nodes.iter().any(|n| {
+        (n.kind == Kind::Action || n.kind == Kind::Combo && !n.recorded_chord.is_empty())
+            && map
+                .bindings
+                .get(&n.action)
+                .is_some_and(|keys| keys.len() > 1)
+    });
+    let mut key_events: HashMap<String, BTreeMap<_, Op>> = HashMap::new();
     for (i, n) in nodes.iter().enumerate() {
         if !ids.insert(n.id.clone())
             || n.id.is_empty()
@@ -358,6 +386,13 @@ fn expand(
         }
         previous = n.start_us;
         let t = base + n.start_us;
+        let before = out.len();
+        let held = |code: &str, at, order| {
+            key_events
+                .get(code)
+                .and_then(|events| events.range(..=(at, order, usize::MAX)).next_back())
+                .is_some_and(|(_, op)| *op == Op::Down)
+        };
         match n.kind {
             Kind::Start | Kind::End => {
                 if nested
@@ -374,7 +409,8 @@ fn expand(
                     .bindings
                     .get(&n.action)
                     .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
-                for k in keys {
+                let press = |k: &&String| keys.last() == Some(*k) || !held(k, t, n.down_order);
+                for k in keys.iter().filter(press) {
                     let mut a = Atom::key(t, n.down_order, Op::Down, k);
                     if wheel(k) {
                         a.op = Op::Wheel;
@@ -386,7 +422,7 @@ fn expand(
                     }
                     out.push(a);
                 }
-                for k in keys.iter().rev().filter(|k| !wheel(k)) {
+                for k in keys.iter().rev().filter(press).filter(|k| !wheel(k)) {
                     out.push(Atom::key(t + n.duration_us, n.up_order, Op::Up, k));
                 }
             }
@@ -399,9 +435,24 @@ fn expand(
                 }
                 for a in &n.atoms {
                     check_atom(a)?;
-                    let mut a = a.clone();
-                    a.at_us += t;
-                    out.push(a);
+                }
+                if !unused_prefixes.contains(&i) {
+                    let mapped = if n.recorded_chord.is_empty() {
+                        None
+                    } else {
+                        let keys = map
+                            .bindings
+                            .get(&n.action)
+                            .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
+                        remap_recorded_combo(n, keys, &mut partial_scroll, |code, trigger| {
+                            held(code, t + trigger.at_us, trigger.order)
+                        })?
+                    };
+                    for a in mapped.as_deref().unwrap_or(&n.atoms) {
+                        let mut a = a.clone();
+                        a.at_us += t;
+                        out.push(a);
+                    }
                 }
             }
             Kind::Loop => {
@@ -436,7 +487,134 @@ fn expand(
         if out.len() > MAX_EVENTS {
             return Err("展开后超过 20 万个事件".into());
         }
+        if track_keys {
+            for (offset, a) in out[before..].iter().enumerate() {
+                if matches!(a.op, Op::Down | Op::Up) {
+                    key_events
+                        .entry(a.code.clone())
+                        .or_default()
+                        .insert((a.at_us, a.order, before + offset), a.op);
+                }
+            }
+        }
         max_end = max_end.max(n.start_us + n.duration_us);
     }
     Ok(max_end)
+}
+
+fn unused_recorded_prefixes(nodes: &[Step], map: &Keymap) -> HashSet<usize> {
+    let mut holds: HashMap<&str, Vec<_>> = HashMap::new();
+    for (i, n) in nodes.iter().enumerate() {
+        if n.kind == Kind::Combo && !n.literal_input && n.recorded_chord.is_empty() {
+            let label = n.label.strip_suffix("（补松开）").unwrap_or(&n.label);
+            if let Some((down, up)) = n.recorded_trigger().filter(|(a, _)| {
+                a.op == Op::Down && label.strip_prefix("输入 ") == Some(a.code.as_str())
+            }) {
+                holds.entry(&down.code).or_default().push((
+                    (n.start_us.saturating_add(down.at_us), down.order),
+                    (n.start_us.saturating_add(up.at_us), up.order),
+                    i,
+                ));
+            }
+        }
+    }
+    for holds in holds.values_mut() {
+        holds.sort_unstable();
+    }
+    let mut used = HashSet::new();
+    let mut kept = HashSet::new();
+    for n in nodes
+        .iter()
+        .filter(|n| n.kind == Kind::Combo && n.recorded_chord.len() > 1)
+    {
+        let Some((trigger, _)) = n.recorded_trigger() else {
+            continue;
+        };
+        let Some((_, target_prefix)) = map
+            .bindings
+            .get(&n.action)
+            .and_then(|keys| keys.split_last())
+        else {
+            continue;
+        };
+        let at = (n.start_us.saturating_add(trigger.at_us), trigger.order);
+        for code in &n.recorded_chord[..n.recorded_chord.len() - 1] {
+            let Some(holds) = holds.get(code.as_str()) else {
+                continue;
+            };
+            let index = holds.partition_point(|(down, _, _)| *down <= at);
+            if let Some((_, up, i)) = index.checked_sub(1).map(|index| holds[index]) {
+                if up >= at {
+                    used.insert(i);
+                    if target_prefix.contains(code) {
+                        kept.insert(i);
+                    }
+                }
+            }
+        }
+    }
+    used.retain(|i| !kept.contains(i));
+    used
+}
+
+fn remap_recorded_combo<'a>(
+    n: &'a Step,
+    keys: &[String],
+    partial_scroll: &mut HashMap<&'a str, u32>,
+    held: impl Fn(&str, &Atom) -> bool,
+) -> Result<Option<Vec<Atom>>> {
+    let (first, last) = n.recorded_trigger().ok_or("录制组合的触发事件无效")?;
+    if n.recorded_chord.last() != Some(&first.code) {
+        return Err("录制组合的键位与原子事件不一致".into());
+    }
+    let (key, prefix) = keys.split_last().ok_or("录制动作缺少键位")?;
+    let press: Vec<_> = prefix.iter().filter(|code| !held(code, first)).collect();
+    if keys == n.recorded_chord && press.is_empty() {
+        return Ok(None);
+    }
+    let target_is_wheel = wheel(key);
+    let mut count = 1;
+    if first.op == Op::Wheel && !target_is_wheel {
+        let partial = partial_scroll.entry(&n.action).or_default();
+        let amount = first.value.unsigned_abs() + *partial;
+        count = amount / 120;
+        *partial = amount % 120;
+        if count == 0 {
+            return Ok(Some(vec![]));
+        }
+        if count as usize > MAX_EVENTS / 2 {
+            return Err("滚轮映射后超过 20 万个事件".into());
+        }
+    }
+    let remap = |anchor: &Atom, op, code: &str, value| Atom {
+        op,
+        code: code.into(),
+        value,
+        ..anchor.clone()
+    };
+    let mut atoms: Vec<_> = press
+        .iter()
+        .map(|code| remap(first, Op::Down, code, 0))
+        .collect();
+    if target_is_wheel {
+        let amount = if first.op == Op::Wheel {
+            first.value
+        } else {
+            120
+        };
+        let positive = matches!(key.as_str(), "WheelUp" | "WheelRight");
+        let value = if (amount > 0) == positive {
+            amount
+        } else {
+            amount.saturating_neg()
+        };
+        atoms.push(remap(first, Op::Wheel, key, value));
+    } else {
+        for _ in 0..count {
+            atoms.push(remap(first, Op::Down, key, 0));
+            atoms.push(remap(last, Op::Up, key, 0));
+        }
+    }
+    atoms.extend(press.iter().rev().map(|code| remap(last, Op::Up, code, 0)));
+    Ok(Some(atoms))
 }
