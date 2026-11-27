@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { listen } from '@tauri-apps/api/event'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Activity, ArrowDownToLine, Camera, Clock3, Crosshair, FilePlus2,
+import { Activity, ArrowDownToLine, Camera, FilePlus2,
   GitBranch, Keyboard, Save, Square, Swords, Upload, X } from 'lucide-react'
 import { Editor } from './Editor'
 import { Configuration, Records, WindowField } from './Configuration'
@@ -262,6 +262,7 @@ function App() {
         aria-current={page === key ? 'page' : undefined} onClick={() => setPage(key)}><Icon size={16}/>{label}</button>)}</nav>
       <span className="spacer" />
       <div className="header-actions">
+        {active && <Button primary icon={<Square size={15}/>} onClick={stop}>停止 · F{active === 'play' ? boot.controls.test_stop : boot.controls.stop}</Button>}
         <IconButton label="导入轴方案" onClick={() => guard(async () => {
           const path = await pick(['json'],'轴方案 JSON')
           if (!path) return
@@ -276,13 +277,7 @@ function App() {
       </div>
     </header>
     <main className={`workbench page-${page}`}>
-      <div className="page-heading">
-        <h1>{headings[page]}</h1>
-        <div className="heading-status">
-          {active ? <Button primary icon={<Square size={15}/>} onClick={stop}>停止 · F{active === 'play' ? boot.controls.test_stop : boot.controls.stop}</Button>
-            : page === 'editor' && <span className="muted">排轴 · 录制 · 打桩</span>}
-        </div>
-      </div>
+      {page !== 'editor' && <div className="page-heading"><h1>{headings[page]}</h1></div>}
       <div className="projectbar">
         <Swords size={16}/><select aria-label="选择流派模板" value={boot.presets.some(p => p.build.id === project.build.id) ? project.build.id : ''} onChange={e => {
           const template = boot.presets.find(p => p.build.id === e.target.value)
@@ -291,15 +286,17 @@ function App() {
           chooseProject(last ?? catalog.find(p => p.id === template.id) ?? template)
         }}><option value="" disabled>自定义流派</option>{boot.presets.map(p => <option key={p.id} value={p.build.id}>{p.build.name}</option>)}</select>
         <span className="slash">/</span>
-        <select aria-label="打开方案" value={project.id} onChange={e => {
+        <select aria-label="打开方案" title={`${project.build.weapons[project.rotation.starting_weapon]} 起手 · ${project.rotation.calibration}`} value={project.id} onChange={e => {
           const p = catalog.find(p => p.id === e.target.value)
           if (p) chooseProject(p)
         }}>
           <optgroup label="我的方案">{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
           <optgroup label="内置示例">{boot.presets.filter(p => !projects.some(s => s.id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
         </select>
-        <span className="edited" role="status">{status.saving ? '正在自动保存…' : status.error ? '保存失败' : keymap || projects.some(p => p.id === project.id) ? '已自动保存' : '内置示例'}</span>
-        <span className="spacer"/><Button icon={<FilePlus2 size={14}/>} onClick={() => openModal('new')}>新建空轴</Button>
+        <span className="edited" role="status">{status.saving ? '正在自动保存…' : status.error ? '保存失败' : keymap || projects.some(p => p.id === project.id) ? '已自动保存' : ''}</span>
+        <span className="spacer"/>
+        {page === 'editor' && <div className="operation-target">{targetUI}</div>}
+        <Button icon={<FilePlus2 size={14}/>} onClick={() => openModal('new')}>新建空轴</Button>
         <Button onClick={() => openModal('rename')}>重命名</Button><Button onClick={() => openModal('copy')}>另存为</Button>
       </div>
       {status.error && <div className="inline-error shortcut-warning" role="alert">自动保存失败：{status.error}。点击「保存方案」重试。</div>}
@@ -311,11 +308,8 @@ function App() {
         {phase.state === 'countdown' && <span>请切到所选目标窗口</span>}</div>}
       {page === 'keys' && <Configuration key={project.id} project={project} controls={controls ?? boot.controls} commit={commit} setKeymap={configureKeys} guard={guard}
         saveControls={setControls} controlsPending={pendingControls} controlError={controlError} busy={!!active} />}
-      {page === 'editor' && <div className="axis-workspace"><div className="axis-editor"><Editor key={project.id} project={project} commit={commit} guard={guard}
-        undo={undo} redo={redo} canUndo={!!history.back.length} canRedo={!!history.forward.length} phase={phase}/>
-      </div>
-      <aside className="operation-rail" aria-label="录制与打桩">
-        <div className="operation-target">{targetUI}</div>
+      {page === 'editor' && <div className="axis-workspace">
+      <section className="operation-bar" aria-label="录制与打桩">
       <Records records={boot.recordings} chosen={recordId} choose={setRecordId} preview={preview} delay={delay} setDelay={setDelay}
         motion={motion} setMotion={setMotion} active={!!active} running={active === 'record'} armedWeapon={boot.armed_weapon} controls={boot.controls} stop={stop} guard={guard}
         project={project} startingWeapon={startingWeapon} setStartingWeapon={setStartingWeapon}
@@ -341,7 +335,11 @@ function App() {
       <TestLab key={project.id} project={project} projects={projects.map(p => withKeymap(p, values[keymapKey(p)] as KeymapConfig | undefined))} tasks={boot.tasks} runs={boot.runs}
         target={target} guard={guard} active={!!active} refresh={refresh} play={play}
         controls={boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}/>
-      </aside></div>}
+      </section>
+      <div className="axis-editor"><Editor key={project.id} project={project} commit={commit} guard={guard}
+        undo={undo} redo={redo} canUndo={!!history.back.length} canRedo={!!history.forward.length} phase={phase}/>
+      </div>
+      </div>}
       {page === 'results' && <Screenshots images={boot.images} selected={imageId} select={setImageId} guard={guard}
         targetUI={targetUI} hasTarget={!!target} active={!!active} refresh={refresh}
         capture={delayMs => guard(async () => {
@@ -349,9 +347,6 @@ function App() {
           await saves.flush();await call('capture_image', { target, delayMs });await refresh()
         })} />}
     </main>
-    <footer><span><Crosshair size={12}/>{project.build.weapons[project.rotation.starting_weapon]} 起手</span>
-      <span><Clock3 size={12}/>{project.rotation.calibration}</span><span className="spacer"/>
-      <span>录制 F{boot.controls.record} / F{boot.controls.stop} · 打桩 F{boot.controls.test_start} / F{boot.controls.test_stop}</span></footer>
     {message && <div className={`toast ${message.error ? 'bad' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}
       <IconButton label="关闭通知" onClick={() => setMessage(null)}><X size={15}/></IconButton></div>}
     {modal && <div className="overlay"><div className="dialog" role="dialog" aria-modal aria-label="管理方案"><div className="panel-title"><h2>{{ new:'新建空轴',rename:'重命名方案',copy:'另存为方案' }[modal]}</h2></div>

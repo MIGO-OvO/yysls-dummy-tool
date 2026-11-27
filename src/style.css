@@ -86,7 +86,6 @@
   .workbench { flex: 1; overflow: auto; min-height: 0; padding: 15px 20px 13px; display: flex; flex-direction: column; gap: 12px; }
   .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 43px; padding: 0 3px; flex: none; }
   .page-heading h1 { font: 750 32px/1.18 var(--serif); letter-spacing: .025em; color: var(--ink); margin: 0; }
-  .heading-status { display: flex; align-items: center; }
   .projectbar { flex: none; display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; color: var(--gold); }
   .projectbar select { padding: 3px 6px; border: 1px solid transparent; background: var(--soft); color: var(--text); font-weight: 650; max-width: 280px; }
   .projectbar .button { min-height: 28px; padding-block: 3px; }
@@ -202,9 +201,6 @@
   .timeline-block:hover, .timeline-block.active { background: var(--green-tint); color: var(--green); border-color: var(--green); }
   .playhead { position: absolute; top: 0; width: 2px; height: 100%; background: var(--green); z-index: 2; }
   .live-badge { color: var(--gold); font-style: normal; font: 11px var(--mono); }
-  footer { flex: none; min-height: 29px; background: var(--soft); border-top: 1px solid var(--border); padding: 3px 20px; display: flex; gap: 17px; align-items: center; }
-  footer > span { color: var(--quiet); font-size: 10px; white-space: nowrap; display: inline-flex; gap: 5px; align-items: center; }
-  footer i { height: 5px; width: 5px; }
   .split-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; align-items: start; }
   .stack { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
   .content { padding: 14px; min-width: 0; }
@@ -216,9 +212,6 @@
   .preset-picker button { display: flex; gap: 7px; align-items: center; justify-content: center; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
   .preset-picker button:hover { border-color: var(--gold); }
   .preset-picker button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
-  .capture-options { padding: 8px 9px; background: var(--soft); color: var(--muted); border-radius: 6px; display: flex; flex-direction: column; gap: 5px; }
-  .capture-options .row { gap: 5px; }
-  .capture-options .row span { margin-right: 4px; }
   .armed-state { display: flex; gap: 6px; align-items: center; color: var(--green); font-weight: 650; }
   .weapon-change { color: var(--green); font-weight: 700; }
   .bindings { border-top: 1px solid var(--faint); }
@@ -273,34 +266,32 @@
   .shortcut-warning { padding: 6px 9px; border: 1px solid #c79180; background: var(--danger-tint); border-radius: 5px; }
   .boot-screen { flex: 1; display: grid; place-content: center; text-align: center; }
   .boot-screen p { color: var(--muted); }
-  .axis-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; flex: 1; min-height: 500px; }
-  .axis-editor { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
-  .axis-editor .editor { grid-template-columns: 190px minmax(230px, 1fr) 230px; }
-  .canvas-tools { flex-wrap: wrap; }
-  .canvas-foot { flex-wrap: wrap; }
-  .operation-rail { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-  .operation-rail > * { flex: none; }
-  .operation-target { padding: 0 1px; }
-  .operation-rail .records, .operation-rail .lab { display: flex; flex-direction: column; gap: 8px; }
-  .operation-rail .content { padding: 10px; }
-  .operation-rail .panel-title { flex-wrap: wrap; }
-  .operation-rail .between { flex-wrap: wrap; gap: 8px; }
-  .operation-rail .panel-title kbd { font-size: 10px; }
-  .operation-rail details > .stack, .record-details > section { margin-top: 8px; }
-  .operation-rail .record-details > summary { overflow-wrap: anywhere; }
-  .operation-rail .capture-options .row { display: none; }
-  .operation-rail .check { font-size: 12px; }
-  .operation-rail .list { max-height: 200px; }
+  .axis-workspace { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+  .axis-editor { display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; min-height: 475px; }
+  .canvas-tools, .canvas-foot { flex-wrap: wrap; }
+  .operation-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; flex: none; }
+  .operation-target { width: 245px; flex: none; }
+  .operation-target .field > span { display: none; }
+  .operation-target select { width: 100%; font-weight: 400; }
+  .projectbar { flex-wrap: wrap; }
+  .operation-bar .records, .operation-bar .lab { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .operation-bar .content { padding: 10px; }
+  .operation-primary > .panel-title { min-height: 31px; padding-block: 4px; }
+  .operation-primary > .content { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; }
+  .operation-primary > .content > * { margin: 0; }
+  .operation-primary .form-grid { flex: 1; min-width: 210px; gap: 8px; }
+  .operation-primary .form-grid .field { margin: 0; }
+  .operation-primary > .content > .field { width: 100px; }
+  .operation-primary .check { font-size: 12px; min-height: 32px; }
+  .operation-primary .task-ready, .operation-primary .inline-error, .operation-primary .armed-state { flex-basis: 100%; }
+  .operation-bar > div > details { border: 0; border-radius: 0; padding: 0 10px; }
+  .operation-bar > div > details[open] { max-height: 370px; overflow: auto; padding-bottom: 10px; }
+  .operation-bar details > .stack, .record-details > section { margin-top: 8px; }
+  .operation-bar .list { max-height: 200px; }
+  .operation-bar .between { flex-wrap: wrap; gap: 8px; }
   ::selection { background: var(--gold-tint); color: var(--ink); }
   input, textarea { caret-color: var(--green); }
   * { scrollbar-width: thin; scrollbar-color: var(--gold-line) var(--soft); }
-  @media (max-width: 1250px) {
-    .axis-workspace { display: flex; flex-direction: column; flex: none; }
-    .axis-editor { height: 530px; }
-    .axis-editor .editor { grid-template-columns: 202px minmax(335px, 1fr) 238px; }
-    .operation-rail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; align-items: start; }
-    .operation-target { grid-column: 1 / -1; max-width: 520px; width: 100%; }
-  }
   @media (max-width: 1220px) {
     .topbar { gap: 10px; padding-inline: 14px; }
     nav button { padding-inline: 8px; }

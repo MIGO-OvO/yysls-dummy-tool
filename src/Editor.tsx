@@ -123,7 +123,7 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
   function paste() { if (clipboard.current.length) append(duplicate(clipboard.current)) }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input,select,textarea,[contenteditable],dialog,.overlay,.operation-rail')) return
+      if ((e.target as HTMLElement)?.closest('input,select,textarea,[contenteditable],dialog,.overlay,.operation-bar')) return
       if (e.ctrlKey || e.metaKey) {
         switch (e.key.toLowerCase()) {
           case 'z': e.preventDefault(); if (e.shiftKey) redo(); else undo(); break
@@ -188,7 +188,7 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
   return <>
     <div className="editor">
       <aside className="panel library">
-        <div className="panel-title"><Swords size={16} /><h2>技能与片段</h2><span className="spacer" /><kbd>{project.build.name}</kbd></div>
+        <div className="panel-title"><Swords size={16} /><h2>技能与片段</h2></div>
         <div className="weapons">{project.build.weapons.map((name, i) => <button type="button" key={i} onClick={() => setWeapon(i)} className={weapon === i ? 'on' : ''}>{name}</button>)}</div>
         <div className="library-filter"><input aria-label="筛选技能" placeholder="筛选技能" value={filter} onChange={e => setFilter(e.target.value)} /></div>
         <div className="skill-list">
@@ -237,7 +237,10 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
           </ReactFlow>
           </div>
         </div>
-        <div className="canvas-foot"><span className="spacer" />{selected.length > 1 && <><input aria-label="片段平移秒" type="number" step="0.001" value={offset} onChange={e => setOffset(e.target.valueAsNumber || 0)} /><Button onClick={() => guard(() => update(moveFragment(nodes, selected, fromSeconds(offset))))}>平移 s</Button></>}<span>固定排列 · Shift / Ctrl 多选 · 前移 / 后移调整顺序</span></div>
+        {selected.length > 1 && <div className="canvas-foot"><span className="spacer" />
+          <input aria-label="片段平移秒" type="number" step="0.001" value={offset} onChange={e => setOffset(e.target.valueAsNumber || 0)} />
+          <Button onClick={() => guard(() => update(moveFragment(nodes, selected, fromSeconds(offset))))}>平移 s</Button>
+        </div>}
       </section>
       <aside className="panel inspector">
         <div className="panel-title"><Scissors size={15} /><h2>节点参数</h2><span className="spacer" />{current && <span className="sub-count">{index + 1} / {nodes.length}</span>}</div>

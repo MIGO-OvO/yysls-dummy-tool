@@ -159,8 +159,19 @@ try {
     }
   },{presets,recording,screenshot})
   await page.goto('http://127.0.0.1:' + port)
-  await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
+  await page.locator('.axis-editor').waitFor()
+  assert.equal(await page.getByRole('heading',{name:'排轴工作台'}).count(),0)
+  assert.equal(await page.getByText('排轴 · 录制 · 打桩',{exact:true}).count(),0)
   assert.equal(await page.locator('[data-tauri-drag-region]').count(),1)
+  const checkTopControls=async()=>{
+    const editor=await page.locator('.editor').boundingBox()
+    for(const label of ['倒计时录制','执行一轮']) {
+      const control=await page.getByRole('button',{name:label,exact:true}).boundingBox()
+      assert.ok(control && editor && control.y+control.height<=editor.y)
+    }
+    assert.ok(await page.locator('.axis-editor').evaluate(el=>el.clientWidth>=document.querySelector('.projectbar').clientWidth-2))
+  }
+  await checkTopControls()
   await page.getByRole('button',{name:'最大化',exact:true}).click()
   await page.getByRole('button',{name:'还原窗口',exact:true}).click()
   await page.getByRole('button',{name:'最小化',exact:true}).click()
@@ -176,6 +187,7 @@ try {
   await page.setViewportSize({width:1040,height:680})
   await page.getByRole('button',{name:'关闭窗口',exact:true}).waitFor()
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+  await checkTopControls()
   await page.screenshot({path:output+'/workspace-1040.png'})
   await page.setViewportSize({width:1440,height:860})
   const setNum=async(label,value)=>{
@@ -334,7 +346,7 @@ try {
   await setNum('裁剪起点','0')
   await page.screenshot({path:output+'/recording.png'})
   await page.getByRole('button',{name:'生成可编辑轴'}).click()
-  await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
+  await page.locator('.axis-editor').waitFor()
   await page.waitForFunction(()=>window.__wbqa.projects.some(p=>p.id==='converted-sample'))
   const axis=page.getByLabel('打开方案',{exact:true})
   await node('recorded-wheel').locator('[title="WheelDown"]').waitFor()
@@ -358,7 +370,7 @@ try {
   await page.getByLabel('任务名称',{exact:true}).fill('装备对比草稿')
   await page.getByText('测试条件',{exact:true}).click()
   await page.getByLabel('木桩条件',{exact:true}).fill('训练木桩 · 自订条件')
-  const gearA=page.locator('section').filter({has:page.getByRole('heading',{name:'A 组装备',exact:true})})
+  const gearA=page.locator('section.panel').filter({has:page.getByRole('heading',{name:'A 组装备',exact:true})})
   const affixes=gearA.getByLabel('装备与词条',{exact:true})
   await affixes.fill('会心 +12')
   assert.equal(await affixes.inputValue(),'会心 +12')
@@ -445,7 +457,7 @@ try {
       sessionStorage.setItem('qa-workspace',JSON.stringify(workspace))
     },legacyPage)
     await page.reload()
-    await page.getByRole('heading',{name:'排轴工作台'}).waitFor()
+    await page.locator('.axis-editor').waitFor()
     assert.ok(await page.getByRole('button',{name:'倒计时录制',exact:true}).isVisible())
     assert.ok(await page.getByRole('button',{name:'执行一轮',exact:true}).isVisible())
   }

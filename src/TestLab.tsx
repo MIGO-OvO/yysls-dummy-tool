@@ -79,16 +79,14 @@ export function TestLab({ project, projects, target, tasks, runs, active, guard,
   }
   useEffect(() => { setReady(false) }, [taskId, currentRound, a, b, mode, project.rotation, target?.hwnd])
   return <div className="lab">
-      <section className="panel content-panel"><div className="panel-title"><TargetIcon size={16}/><h2>打桩测试</h2><span className="spacer"/>
-        <kbd>F{controls.test_start} 启动</kbd><kbd>F{controls.test_stop} 停止</kbd></div>
+      <section className="panel content-panel operation-primary"><div className="panel-title" title={`F${controls.test_start} 启动 · F${controls.test_stop} 停止`}><TargetIcon size={16}/><h2>打桩测试</h2></div>
         <div className="content">
           <NumberField label="执行倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => update('delay', us(n))} />
           {protocol.duration_us < currentLength && <p className="inline-error">在测试设置中将统计时长延长至 {seconds(currentLength)} s。</p>}
           {mode !== 'one' && <Button disabled={active} onClick={makeTask}>保存任务快照</Button>}
           {mode === 'one' && !task && <><label className="check"><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />已确认装备、心法、起始武器和木桩状态</label>
             {playButtons(false)}</>}
-          <Field label="继续已保存任务"><select value={taskId} onChange={e => update('taskId', e.target.value)}><option value="">选择任务</option>
-            {tasks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.a.project.build.name}</option>)}</select></Field>
+
           {task && next && <div className="task-ready">
             <div className="between"><b>{task.name}</b><code>{currentRound} / {total}</code></div>
             {currentRound < total ? <>
@@ -104,11 +102,13 @@ export function TestLab({ project, projects, target, tasks, runs, active, guard,
           </div>}
         </div>
       </section>
-    <details className="test-details"><summary>测试设置与装备 · {mode === 'one' ? '单轮' : mode === 'multi' ? '多轮重复' : 'A/B 交替'}</summary>
+    <details className="test-details"><summary>测试设置与装备</summary>
     <div className="stack">
       <section className="panel content-panel">
         <div className="panel-title"><FlaskConical size={17}/><h2>测试设置</h2></div>
         <div className="content">
+          <Field label="继续已保存任务"><select value={taskId} onChange={e => update('taskId', e.target.value)}><option value="">选择任务</option>
+            {tasks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.a.project.build.name}</option>)}</select></Field>
           <div className="segment test-segment">
             <button className={mode === 'one' ? 'on' : ''} onClick={() => update('mode', 'one')}>单轮</button>
             <button className={mode === 'multi' ? 'on' : ''} onClick={() => update('mode', 'multi')}>多轮重复</button>

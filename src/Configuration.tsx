@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download, Gamepad2, Keyboard, Mouse, Plus, RefreshCw, Settings2, Swords, Upload } from 'lucide-react'
 import { call, download, pick, type Guard } from './ipc'
-import { chordLabel, common, keyCode, keyboardCode, keyLabel, keymapPresets, movementActions, recordingDefaults } from './keys'
+import { chordLabel, common, keyCode, keyboardCode, keyLabel, keymapPresets, recordingDefaults } from './keys'
 import { fromSeconds, toSeconds, id, seconds, us } from './timing'
 import type { Controls, Keymap, KeymapConfig, Project, RecordingPreview, RecordSummary, Target } from './types'
 import { Button, Empty, Field, IconButton, NumberField, stamp } from './ui'
@@ -179,23 +179,21 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, mot
   const [from, setFrom] = useSavedState(`trim-from:${chosen}`, 0)
   const [to, setTo] = useSavedState(`trim-to:${chosen}`, current?.duration_us ?? 0)
   const session = preview?.recording
-  const moveKeys = movementActions.map(action => project.keymap.bindings[action] ?? recordingDefaults[action])
   return <div className="records">
-      <section className="panel content-panel"><div className="panel-title"><Mouse size={17} /><h2>手打录制</h2><span className="spacer"/><kbd>{project.keymap.name}</kbd></div>
+      <section className="panel content-panel operation-primary"><div className="panel-title" title={`F${controls.record} 开始或停止录制 · F${controls.stop} 停止`}><Mouse size={17} /><h2>手打录制</h2></div>
         <div className="content">
           <div className="form-grid"><Field label="本次起手武学"><select aria-label="本次起手武学" disabled={running}
             value={startingWeapon} onChange={e => setStartingWeapon(Number(e.target.value))}>
             {project.build.weapons.map((w, i) => <option key={i} value={i}>{w}</option>)}
           </select></Field>
           <NumberField label="倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => setDelay(us(n))} /></div>
-          <div className="capture-options"><div className="row"><span>角色移动</span>{moveKeys.map((chord, i) => <kbd key={i}>{chordLabel(chord)}</kbd>)}</div>
-            <label className="check"><input type="checkbox" checked={motion} onChange={e => setMotion(e.target.checked)} />同时录制鼠标视角</label></div>
+          <label className="check"><input type="checkbox" checked={motion} onChange={e => setMotion(e.target.checked)} />同时录制鼠标视角</label>
           <div className="row"><Button disabled={active} onClick={arm}>{armedWeapon ? '更新热键录制设置' : `准备 F${controls.record} 录制`}</Button>
             <Button primary disabled={active && !running} onClick={running ? stop : start}>{running ? '停止录制' : '倒计时录制'}</Button></div>
           {armedWeapon && <div className="armed-state"><Swords size={14}/><span>热键已准备 · {armedWeapon} 起手</span><kbd>F{controls.record}</kbd></div>}
         </div>
       </section>
-      <details className="record-details"><summary>录制库与裁剪{current ? ` · ${current.name}` : ''}</summary>
+      <details className="record-details"><summary>录制库与裁剪</summary>
       <section className="panel content-panel"><div className="panel-title"><Keyboard size={16} /><h2>原始录制</h2><span className="spacer" /><Button onClick={importRaw}>导入 JSON</Button></div>
         <div className="content list">{!records.length && <Empty>暂无录制</Empty>}
           {records.map(r => <button type="button" key={r.id} className={r.id === chosen ? 'on' : ''} onClick={() => choose(r.id)}><b>{r.name}</b><small>{r.build} · {seconds(r.duration_us)} s · {r.count} 事件</small></button>)}</div>
