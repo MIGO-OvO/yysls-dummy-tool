@@ -3,15 +3,26 @@ name: Windows release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -22,7 +33,7 @@ jobs:
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $tauri = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $cargo = [regex]::Match((Get-Content src-tauri/Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
-          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $tauri -ne $version -or $cargo -ne $version -or $env:GITHUB_REF_NAME -ne "v$version") {
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $tauri -ne $version -or $cargo -ne $version -or $env:RELEASE_TAG -ne "v$version") {
               throw "Tag, package.json, Cargo.toml and Tauri version must match."
           }
           "APP_VERSION=$version" >> $env:GITHUB_ENV
@@ -69,7 +80,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
           $version = $tag.Substring(1)
           $installer = "delivery/yysls-dummy-tool-$version-windows-x64-setup.exe"
           gh release create $tag $installer "$installer.sig" delivery/input-check.exe delivery/SHA256SUMS.txt --verify-tag --latest --title "砺衡 $version" --notes-from-tag
