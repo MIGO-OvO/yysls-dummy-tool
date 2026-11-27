@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-11-27T07:56:51.909Z",
+        "reason": "Agent decision: preserve the incumbent font stack for this scoped workspace UI change; Inter already appears at src/style.css:5 in baseline commit 2c04885 and was not changed by commit 0250839."
+      }
+    ]
+  }
+}
