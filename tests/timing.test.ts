@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrange, connectNodes, disconnect, editBatch, editTime, endAt, gapAfter, insert, link, removeNodes, setAtoms, setLoop, step, withNodes } from '../src/timing'
+import { arrange, connectNodes, disconnect, editBatch, editTime, endAt, fromSeconds, gapAfter, insert, link, removeNodes, setAtoms, setLoop, step, toSeconds, withNodes } from '../src/timing'
 import presets from '../templates/presets.json'
 import type { Project } from '../src/types'
 
 const steps = () => link([step('start','开始'), step('action','A',1_000_000,650_000), step('action','B',1_770_000,60_000), step('end','结束',2_000_000)])
+
+test('second inputs keep millisecond steps and existing microsecond precision', () => {
+  for (const value of [1, 1000, 952_250, -30_125, 3_600_000_000]) {
+    assert.equal(fromSeconds(toSeconds(value)), value)
+  }
+  const edited = editTime(steps(), 1, 'duration', fromSeconds('0.001'), 'push')
+  assert.equal(edited[1].duration_us, 1000)
+  assert.equal(gapAfter(edited, 1), 120_000)
+})
 test('650 / 700 / 120 ms with both editing modes', () => {
   const base = steps()
   assert.equal(gapAfter(base,1),120_000)

@@ -18,7 +18,8 @@ JSON 交换和 SQLite 记录使用 `schema_version = 1`。ID 为字符串，软�
 
 - `rotation.nodes` 按执行顺序排列。每项的 `next` 指向数组中的下一项，空值代表断开的草稿连线。结束节点的 `next` 始终为空。只有首尾相连的轴可安排执行。节点类型为 `start`、`action`、`wait`、`combo`、`loop` 或 `end`。
 - `start_us` 是开始时刻，`duration_us` 为持续时间，`animation_us` 是独立的占用标注。循环的 `body` 使用相对片段起点的时刻，`count` 为 1–256，`gap_us` 是每两次片段之间的空隙。
-- `rotation.layout.positions` 和 `viewport` 保存坐标与视口缩放。自动排版只编辑布局。编译读取有序节点和微秒时刻。
+- `rotation.layout.positions` 和 `viewport` 保留为旧版布局数据。界面按节点顺序和可用宽度固定排列，不读取旧坐标或缩放。编译读取有序节点和微秒时刻。
+- 界面的时间单位为秒，输入步长为 0.001 s；存储和执行仍使用整数微秒。录制倒计时、执行倒计时、截图延时和轮间等待的接口仍使用整数毫秒。
 - `keymap` 是随方案保存的键位。工作区按流派记住当前键位及 `keymap_profiles`，打开方案时采用该流派的设置。导出的轴和测试快照包含当时使用的键位。
 - 动作使用 `action` 查找当前 Keymap。已识别的录制组合输入同时保存 `action`、`recorded_chord` 和 `atoms`，回放时根据原组合键生成当前输入。手动编辑原子事件后，节点按填写的键码回放。原子事件包含 `down`、`up`、`wheel`、`move`，按时刻及 `order` 排序。有效轴要求按键配对。触发相邻循环的边界事件时，上一段松开先于下一段首次按下。
 - 物理键 `K69` 等记录 Win32 虚拟键码，`K160`、`K162` 等区分左右修饰键。鼠标键用 `M1` 至 `M5`，滚轮用 `WheelUp`、`WheelDown`、`WheelLeft`、`WheelRight`，`value` 保存带方向的滚动量。相对位移用 `Move` 和整数 `dx`、`dy`。

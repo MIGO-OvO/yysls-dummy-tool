@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Download, Gamepad2, Keyboard, Mouse, Plus, RefreshCw, Settings2, Swords, Upload } from 'lucide-react'
 import { call, download, pick, type Guard } from './ipc'
 import { chordLabel, common, keyCode, keyboardCode, keyLabel, keymapPresets, movementActions, recordingDefaults } from './keys'
-import { id, ms, seconds, us } from './timing'
+import { fromSeconds, toSeconds, id, seconds, us } from './timing'
 import type { Controls, Keymap, KeymapConfig, Project, RecordingPreview, RecordSummary, Target } from './types'
-import { Button, Empty, Field, IconButton, NumberField, fmt, stamp } from './ui'
+import { Button, Empty, Field, IconButton, NumberField, stamp } from './ui'
 import { useSavedState } from './workspace'
 
 export function WindowField({ targets, target, onChange, refresh }: {
@@ -166,11 +166,11 @@ function Binding({ label, value, onChange, guard }: { label: string; value: stri
   })} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
 }
 
-export function Records({ records, chosen, choose, preview, delay, setDelay, targetUI, motion, setMotion, start, arm,
-  stop, armedWeapon, running, controls, convert, rename, importRaw, guard, project, startingWeapon, setStartingWeapon }: {
+export function Records({ records, chosen, choose, preview, delay, setDelay, motion, setMotion, start, arm,
+  stop, armedWeapon, running, active, controls, convert, rename, importRaw, guard, project, startingWeapon, setStartingWeapon }: {
   records: RecordSummary[]; chosen: string; choose: (id: string) => void; preview: RecordingPreview | null
-  delay: number; setDelay: (n: number) => void; targetUI: React.ReactNode; motion: boolean; setMotion: (b: boolean) => void
-  start: () => void; arm: () => void; stop: () => void; armedWeapon: string | null; running: boolean; controls: Controls
+  delay: number; setDelay: (n: number) => void; motion: boolean; setMotion: (b: boolean) => void
+  start: () => void; arm: () => void; stop: () => void; armedWeapon: string | null; running: boolean; active: boolean; controls: Controls
   convert: (id: string, from: number, to: number) => void; rename: (id: string, name: string) => void
   importRaw: () => void; guard: Guard
   project: Project; startingWeapon: number; setStartingWeapon: (slot: number) => void
@@ -180,27 +180,26 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
   const [to, setTo] = useSavedState(`trim-to:${chosen}`, current?.duration_us ?? 0)
   const session = preview?.recording
   const moveKeys = movementActions.map(action => project.keymap.bindings[action] ?? recordingDefaults[action])
-  return <div className="split-page records">
-    <div className="stack">
-      <section className="panel content-panel"><div className="panel-title"><Mouse size={17} /><h2>录制设置</h2><span className="spacer"/><kbd>{project.keymap.name}</kbd></div>
-        <div className="content">{targetUI}
+  return <div className="records">
+      <section className="panel content-panel"><div className="panel-title"><Mouse size={17} /><h2>手打录制</h2><span className="spacer"/><kbd>{project.keymap.name}</kbd></div>
+        <div className="content">
           <div className="form-grid"><Field label="本次起手武学"><select aria-label="本次起手武学" disabled={running}
             value={startingWeapon} onChange={e => setStartingWeapon(Number(e.target.value))}>
             {project.build.weapons.map((w, i) => <option key={i} value={i}>{w}</option>)}
           </select></Field>
-          <NumberField label="倒计时" unit="s" min={0} max={60} step={0.5} value={delay / 1000} onValue={n => setDelay(us(n))} /></div>
+          <NumberField label="倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => setDelay(us(n))} /></div>
           <div className="capture-options"><div className="row"><span>角色移动</span>{moveKeys.map((chord, i) => <kbd key={i}>{chordLabel(chord)}</kbd>)}</div>
             <label className="check"><input type="checkbox" checked={motion} onChange={e => setMotion(e.target.checked)} />同时录制鼠标视角</label></div>
-          <div className="row"><Button disabled={running} onClick={arm}>{armedWeapon ? '更新热键录制设置' : `准备 F${controls.record} 录制`}</Button>
-            <Button primary onClick={running ? stop : start}>{running ? '停止录制' : '倒计时录制'}</Button></div>
+          <div className="row"><Button disabled={active} onClick={arm}>{armedWeapon ? '更新热键录制设置' : `准备 F${controls.record} 录制`}</Button>
+            <Button primary disabled={active && !running} onClick={running ? stop : start}>{running ? '停止录制' : '倒计时录制'}</Button></div>
           {armedWeapon && <div className="armed-state"><Swords size={14}/><span>热键已准备 · {armedWeapon} 起手</span><kbd>F{controls.record}</kbd></div>}
         </div>
       </section>
+      <details className="record-details"><summary>录制库与裁剪{current ? ` · ${current.name}` : ''}</summary>
       <section className="panel content-panel"><div className="panel-title"><Keyboard size={16} /><h2>原始录制</h2><span className="spacer" /><Button onClick={importRaw}>导入 JSON</Button></div>
         <div className="content list">{!records.length && <Empty>暂无录制</Empty>}
           {records.map(r => <button type="button" key={r.id} className={r.id === chosen ? 'on' : ''} onClick={() => choose(r.id)}><b>{r.name}</b><small>{r.build} · {seconds(r.duration_us)} s · {r.count} 事件</small></button>)}</div>
       </section>
-    </div>
     <section className="panel content-panel"><div className="panel-title"><Gamepad2 size={17} /><h2>录制预览</h2></div>
       {current && preview && session ? <div className="content">
         <div className="between"><div><h3>{current.name}</h3><p className="muted">{stamp(current.created_at)} · {current.reason} · {seconds(current.duration_us)} s</p></div><div className="row">
@@ -208,13 +207,13 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
           <Button onClick={() => guard(async () => download(current.name + '.json', JSON.stringify({ ...session, name: current.name }, null, 2)))}>导出录制</Button></div></div>
         <p className="armed-state"><Swords size={14}/>{session.project.build.weapons[session.project.rotation.starting_weapon]} 起手 · {session.project.keymap.name}</p>
         {current.truncated.length > 0 && <span className="muted">截断键 {current.truncated.map(keyLabel).join('、')}</span>}
-        <div className="form-grid"><NumberField label="裁剪起点" unit="ms" value={ms(from)} min={0} onValue={n => setFrom(us(n))} />
-          <NumberField label="裁剪终点" unit="ms" value={ms(to)} min={0} onValue={n => setTo(us(n))} /></div>
+        <div className="form-grid"><NumberField label="裁剪起点" unit="s" value={toSeconds(from)} min={0} onValue={n => setFrom(fromSeconds(n))} />
+          <NumberField label="裁剪终点" unit="s" value={toSeconds(to)} min={0} onValue={n => setTo(fromSeconds(n))} /></div>
         <Button primary onClick={() => convert(current.id, from, to)}>生成可编辑轴</Button>
-        <div className="table-scroll raw"><table><thead><tr><th>时刻 ms</th><th>输入</th><th>键位</th><th>当前武学</th><th>备注</th></tr></thead>
+        <div className="table-scroll raw"><table><thead><tr><th>时刻 s</th><th>输入</th><th>键位</th><th>当前武学</th><th>备注</th></tr></thead>
           <tbody>{session.raw.slice(0, 300).map((a, i) => {
             const info = preview.trace[i]
-            return <tr key={a.order}><td title={`顺位 ${a.order}`}>{fmt(ms(a.at_us))}</td><td>{{ down:'按下',up:'松开',move:'视角移动',wheel:'滚轮' }[a.op]}</td>
+            return <tr key={a.order}><td title={`顺位 ${a.order}`}>{seconds(a.at_us)}</td><td>{{ down:'按下',up:'松开',move:'视角移动',wheel:'滚轮' }[a.op]}</td>
               <td>{a.op === 'move' ? '鼠标' : keyLabel(a.code)}</td>
               <td className={info?.switches ? 'weapon-change' : ''}>{info && session.project.build.weapons[info.after]}</td>
               <td>{a.repeat ? '系统重复' : info?.switches ? `换武 ×${info.switches}` : a.op === 'move' ? `${a.dx}, ${a.dy}` : a.op === 'wheel' ? a.value : ''}</td></tr>
@@ -222,5 +221,6 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, tar
         {session.raw.length > 300 && <small className="muted">300 / {session.raw.length} 个事件</small>}
       </div> : <Empty>请选择录制</Empty>}
     </section>
+    </details>
   </div>
 }

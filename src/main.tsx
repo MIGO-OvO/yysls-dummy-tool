@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { listen } from '@tauri-apps/api/event'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Activity, ArrowDownToLine, Camera, CircleDot, Clock3, Crosshair, FilePlus2, FlaskConical,
-  GitBranch, Keyboard, Play, Save, Square, Swords, Upload, X } from 'lucide-react'
+import { Activity, ArrowDownToLine, Camera, Clock3, Crosshair, FilePlus2,
+  GitBranch, Keyboard, Save, Square, Swords, Upload, X } from 'lucide-react'
 import { Editor } from './Editor'
 import { Configuration, Records, WindowField } from './Configuration'
 import { TestLab } from './TestLab'
@@ -20,8 +20,7 @@ import './style.css'
 type Page = 'editor' | 'keys' | 'record' | 'test' | 'results'
 type History = { back: Project[]; forward: Project[] }
 const tabs = [
-  ['editor', '节点排轴', GitBranch], ['keys', '键位与流派', Keyboard], ['record', '手打录制', CircleDot],
-  ['test', '打桩测试', FlaskConical], ['results', '截图与伤害', Camera],
+  ['editor', '排轴与打桩', GitBranch], ['keys', '键位与流派', Keyboard], ['results', '截图与伤害', Camera],
 ] as const
 const headings = {
   editor: '排轴工作台', keys: '键位与流派', record: '手打录制', test: '打桩测试', results: '截图与伤害',
@@ -51,7 +50,8 @@ function App() {
     saves.schedule(`workspace:${key}`, () => call('save_workspace', { key, value }))
   }, [saves])
   const workspace = { values, edit }
-  const [page, setPage] = useSavedState<Page>('page', 'editor', workspace)
+  const [savedPage, setPage] = useSavedState<Page>('page', 'editor', workspace)
+  const page = savedPage === 'record' || savedPage === 'test' ? 'editor' : savedPage
   const [projectId, setProjectId] = useSavedState('project', '', workspace)
   const [recordId, setRecordId] = useSavedState('record', '', workspace)
   const [imageId, setImageId] = useSavedState('screenshot', '', workspace)
@@ -112,14 +112,6 @@ function App() {
       setBoot(old => old && { ...old, armed_test: null })
     })
   }
-  const updateLayout = (p: Project) => {
-    const current = edited.current.get(p.id) ?? catalog.find(item => item.id === p.id)
-    if (!current) return
-    const next = p.rotation.layout.viewport
-    const previous = current.rotation.layout.viewport
-    if (next?.x === previous?.x && next?.y === previous?.y && next?.zoom === previous?.zoom) return
-    writeProject({ ...current, rotation: { ...current.rotation, layout: { ...current.rotation.layout, viewport: next } } })
-  }
   const undo = () => {
     const previous = history.back.at(-1)
     if (!previous) return
@@ -167,7 +159,7 @@ function App() {
           if (payload.error) { notify(payload.error, true);return }
           if (payload.kind === 'record' && payload.id) {
             edit('record', () => payload.id)
-            edit('page', () => 'record')
+            edit('page', () => 'editor')
             notify('原始录制已保存')
           }
           const shot = payload.kind === 'image' ? payload.id : payload.image_id
@@ -180,7 +172,7 @@ function App() {
     return () => { disposed = true;for (const stop of listeners) void stop.then(clean => clean()) }
   }, [edit, guard, notify, refresh, refreshWindows, showShot])
   useEffect(() => {
-    if (!boot || active || page === 'editor' || page === 'keys') return
+    if (!boot || active || page === 'keys') return
     const timer = window.setInterval(refreshWindows, 3500)
     return () => clearInterval(timer)
   }, [!!boot, active, page, refreshWindows])
@@ -288,7 +280,7 @@ function App() {
         <h1>{headings[page]}</h1>
         <div className="heading-status">
           {active ? <Button primary icon={<Square size={15}/>} onClick={stop}>停止 · F{active === 'play' ? boot.controls.test_stop : boot.controls.stop}</Button>
-            : page === 'editor' && <Button primary icon={<Play size={15}/>} onClick={() => setPage('test')}>前往打桩</Button>}
+            : page === 'editor' && <span className="muted">排轴 · 录制 · 打桩</span>}
         </div>
       </div>
       <div className="projectbar">
@@ -317,12 +309,15 @@ function App() {
         <code>{phase.state !== 'active' ? Math.max(0, (countdownEnd-clock)/1000).toFixed(1) : seconds(phase.elapsed_us)} s</code>
         {phase.state === 'active' && <span>{phase.count} 个输入事件</span>}<span className="spacer"/>
         {phase.state === 'countdown' && <span>请切到所选目标窗口</span>}</div>}
-      {page === 'editor' && <Editor key={project.id} project={project} commit={commit} layout={updateLayout} guard={guard}
-        undo={undo} redo={redo} canUndo={!!history.back.length} canRedo={!!history.forward.length} phase={phase}/>}
       {page === 'keys' && <Configuration key={project.id} project={project} controls={controls ?? boot.controls} commit={commit} setKeymap={configureKeys} guard={guard}
         saveControls={setControls} controlsPending={pendingControls} controlError={controlError} busy={!!active} />}
-      {page === 'record' && <Records records={boot.recordings} chosen={recordId} choose={setRecordId} preview={preview} delay={delay} setDelay={setDelay}
-        targetUI={targetUI} motion={motion} setMotion={setMotion} running={active === 'record'} armedWeapon={boot.armed_weapon} controls={boot.controls} stop={stop} guard={guard}
+      {page === 'editor' && <div className="axis-workspace"><div className="axis-editor"><Editor key={project.id} project={project} commit={commit} guard={guard}
+        undo={undo} redo={redo} canUndo={!!history.back.length} canRedo={!!history.forward.length} phase={phase}/>
+      </div>
+      <aside className="operation-rail" aria-label="录制与打桩">
+        <div className="operation-target">{targetUI}</div>
+      <Records records={boot.recordings} chosen={recordId} choose={setRecordId} preview={preview} delay={delay} setDelay={setDelay}
+        motion={motion} setMotion={setMotion} active={!!active} running={active === 'record'} armedWeapon={boot.armed_weapon} controls={boot.controls} stop={stop} guard={guard}
         project={project} startingWeapon={startingWeapon} setStartingWeapon={setStartingWeapon}
         start={() => guard(async () => { await saves.flush();await call('start_record', { request:recordRequest() });await refresh() })}
         arm={() => guard(async () => {
@@ -342,10 +337,11 @@ function App() {
           const data = await call<Recording>('read_json', { path })
           const key = await call<string>('import_recording', { recording:data })
           await refresh();setRecordId(key);notify('已导入原始录制')
-        })} />}
-      {page === 'test' && <TestLab key={project.id} project={project} projects={projects.map(p => withKeymap(p, values[keymapKey(p)] as KeymapConfig | undefined))} tasks={boot.tasks} runs={boot.runs}
-        target={target} targetUI={targetUI} guard={guard} active={!!active} refresh={refresh} play={play}
-        controls={boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}/>}
+        })} />
+      <TestLab key={project.id} project={project} projects={projects.map(p => withKeymap(p, values[keymapKey(p)] as KeymapConfig | undefined))} tasks={boot.tasks} runs={boot.runs}
+        target={target} guard={guard} active={!!active} refresh={refresh} play={play}
+        controls={boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}/>
+      </aside></div>}
       {page === 'results' && <Screenshots images={boot.images} selected={imageId} select={setImageId} guard={guard}
         targetUI={targetUI} hasTarget={!!target} active={!!active} refresh={refresh}
         capture={delayMs => guard(async () => {

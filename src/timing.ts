@@ -3,6 +3,8 @@ import type { Atom, Keymap, Kind, Point, Project, Step } from './types'
 export const maximumUs = 3_600_000_000
 export const ms = (value: number) => value / 1000
 export const us = (value: string | number) => Math.round(Number(value) * 1000)
+export const fromSeconds = (value: string | number) => Math.round(Number(value) * 1_000_000)
+export const toSeconds = (value: number) => value / 1_000_000
 export const seconds = (value: number) => (value / 1_000_000).toFixed(3)
 export const endAt = (step: Step) => step.start_us + step.duration_us
 export const id = () => crypto.randomUUID()
@@ -65,7 +67,7 @@ export function replaceStep(nodes: Step[], i: number, next: Step, mode: Mode) {
 function adjustTime(nodes: Step[], i: number, field: Field, amount: number, mode: Mode) {
   const node = nodes[i]
   if ((node.kind === 'start' && field !== 'gap') || !Number.isSafeInteger(amount) || Math.abs(amount) > maximumUs) {
-    throw Error('请输入有效的毫秒数')
+    throw Error('请输入有效的秒数')
   }
   if (field === 'gap') {
     const delta = amount - gapAfter(nodes, i)

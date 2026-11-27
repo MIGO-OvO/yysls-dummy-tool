@@ -32,7 +32,7 @@ export function Screenshots({ images, selected, select, targetUI, hasTarget, act
       <div className="content">
         {targetUI}
         <div className="shot-actions">
-          <NumberField label="截图倒计时" unit="s" min={0} max={60} step={0.5} value={delay / 1000} onValue={n => setDelay(Math.round(n * 1000))} />
+          <NumberField label="截图倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => setDelay(Math.round(n * 1000))} />
           <Button primary icon={<Camera size={15}/>} disabled={!hasTarget || active || importing} onClick={() => capture(delay)}>截取窗口</Button>
           <Button icon={<Upload size={15}/>} disabled={active || importing} onClick={addImage}>{importing ? '导入中…' : '导入图片'}</Button>
         </div>

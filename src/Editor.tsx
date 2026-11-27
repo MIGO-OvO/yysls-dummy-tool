@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Background, BackgroundVariant, BaseEdge, Controls, Handle, MiniMap, Position, ReactFlow, getBezierPath, useUpdateNodeInternals,
-  type Edge, type EdgeProps, type Node, type NodeProps, type OnEdgesChange, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
-import { ArrowDown, ArrowRight, ArrowUp, ChevronsRight, Clipboard, Clock3, Copy, Crosshair, Hourglass, Keyboard, LayoutGrid,
+import { BaseEdge, Handle, Position, ReactFlow, getBezierPath, useUpdateNodeInternals,
+  type Edge, type EdgeProps, type Node, type NodeProps, type OnEdgesChange, type OnNodesChange } from '@xyflow/react'
+import { ArrowDown, ArrowRight, ArrowUp, ChevronsRight, Clipboard, Clock3, Copy, Crosshair, Hourglass, Keyboard,
   MousePointer2, Play, Plus, Repeat2, RotateCcw, RotateCw, Scissors, Swords, Trash2, Unlink2, Zap } from 'lucide-react'
 import type { Atom, Kind, Phase, Project, Step } from './types'
-import { arrange, canBatch, connectNodes, disconnect, duplicate, editBatch, editTime, endAt, gapAfter, insert, moveFragment, ms,
-  removeNodes, reorder, seconds, setAtoms, setLoop, step, us, withNodes, type Mode, type TimingBatch } from './timing'
+import { canBatch, connectNodes, disconnect, duplicate, editBatch, editTime, endAt, gapAfter, insert, moveFragment, fromSeconds, toSeconds,
+  removeNodes, reorder, seconds, setAtoms, setLoop, step, withNodes, type Mode, type TimingBatch } from './timing'
 import { chordLabel, common, keyCode } from './keys'
-import { Button, Empty, Field, IconButton, NumberField, fmt } from './ui'
+import { Button, Empty, Field, IconButton, NumberField } from './ui'
 import type { Guard } from './ipc'
 import { useSavedState } from './workspace'
 
@@ -27,7 +27,7 @@ function CanvasNode({ id, data, selected }: NodeProps<FlowStep>) {
     {n.kind !== 'start' && <Handle type="target" position={enter} />}
     <div className="node-meta"><span><Icon size={13} />{isMovement(n) ? '移动' : kinds[n.kind]}</span><code>{String(index + 1).padStart(2, '0')}</code></div>
     <div className="node-title" title={n.label}>{n.label}</div>
-    <div className="node-foot"><code>{fmt(ms(n.start_us))} <small>ms</small></code>{detail && <span title={detail}>{detail}</span>}</div>
+    <div className="node-foot"><code>{seconds(n.start_us)} <small>s</small></code>{detail && <span title={detail}>{detail}</span>}</div>
     {n.kind !== 'end' && <Handle type="source" position={exit} />}
   </div>
 }
@@ -39,32 +39,40 @@ function AxisEdge(props: EdgeProps) {
 }
 const nodeTypes = { step: CanvasNode }
 const edgeTypes = { axis: AxisEdge }
-const minimumZoom = 0.1
 interface Props {
-  project: Project; commit: (project: Project) => void; layout: (project: Project) => void; guard: Guard
+  project: Project; commit: (project: Project) => void; guard: Guard
   undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; phase: Phase | null
 }
-export function Editor({ project, commit, layout, guard, undo, redo, canUndo, canRedo, phase }: Props) {
-  const { nodes, layout: view } = project.rotation
+export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, phase }: Props) {
+  const { nodes } = project.rotation
   const [selected, setSelected] = useState<string[]>(() => nodes.some(n => n.id === 'charge') ? ['charge'] : [])
   const [selectedEdges, setSelectedEdges] = useState<string[]>([])
   const [mode, setMode] = useSavedState<Mode>('timing-mode', 'push')
   const [weapon, setWeapon] = useSavedState(`library-weapon:${project.id}`, project.rotation.starting_weapon)
   const [filter, setFilter] = useSavedState(`library-filter:${project.id}`, '')
-  const [drag, setDrag] = useState<Record<string, { x: number; y: number }>>({})
-  const [zoom, setZoom] = useState(view.viewport?.zoom ?? 1)
-  const [offset, setOffset] = useSavedState(`offset:${project.id}`, 0)
-  const flow = useRef<ReactFlowInstance<FlowStep, Edge> | null>(null)
+  const [canvasWidth, setCanvasWidth] = useState(600)
+  const [offset, setOffset] = useSavedState(`offset-seconds:${project.id}`, 0)
   const area = useRef<HTMLDivElement>(null)
-  const initialFit = useRef(!view.viewport)
   const clipboard = useRef<Step[]>([])
   const current = nodes.find(n => n.id === selected.at(-1))
   const nodeChord = (n: Step) => n.kind === 'action' || n.recorded_chord?.length
     ? chordLabel(project.keymap.bindings[n.action ?? '']) : undefined
   const index = nodes.findIndex(n => n === current)
-  const positions = useMemo(() => ({ ...arrange(nodes), ...view.positions, ...drag }), [nodes, view.positions, drag])
+  const positions = useMemo(() => {
+    const columns = Math.max(1, Math.floor((canvasWidth - 32) / 194))
+    return Object.fromEntries(nodes.map((n, i) => {
+      const row = Math.floor(i / columns)
+      const column = row % 2 ? columns - 1 - i % columns : i % columns
+      return [n.id, { x: 24 + column * 194, y: 24 + row * 130 }]
+    }))
+  }, [nodes, canvasWidth])
+  const canvasHeight = Math.max(280, ...Object.values(positions).map(p => p.y + 110))
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setCanvasWidth(entry.contentRect.width))
+    if (area.current) observer.observe(area.current)
+    return () => observer.disconnect()
+  }, [])
   const duration = nodes.at(-1)?.start_us ?? 0
-  const moveCamera = () => { void flow.current?.fitView({ padding: 0.19, maxZoom: 1.18, duration: 240 }) }
   const update = (list: Step[]) => commit(withNodes(project, list))
   const edges: Edge[] = nodes.filter(n => n.next).map(n => {
     const id = n.id + '/' + n.next
@@ -72,11 +80,6 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
   })
   const gaps = nodes.length - 1 - edges.length
   const picked = nodes.filter(node => selected.includes(node.id))
-  function autoLayout() {
-    const box = area.current?.getBoundingClientRect()
-    commit(withNodes(project, nodes, true, box?.height ? box.width / box.height : undefined))
-    requestAnimationFrame(moveCamera)
-  }
   const append = (fragment: Step[]) => {
     update(insert(nodes, selected.at(-1), fragment))
     setSelected([fragment[0].id])
@@ -120,7 +123,7 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
   function paste() { if (clipboard.current.length) append(duplicate(clipboard.current)) }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input,select,textarea,[contenteditable],dialog,.overlay')) return
+      if ((e.target as HTMLElement)?.closest('input,select,textarea,[contenteditable],dialog,.overlay,.operation-rail')) return
       if (e.ctrlKey || e.metaKey) {
         switch (e.key.toLowerCase()) {
           case 'z': e.preventDefault(); if (e.shiftKey) redo(); else undo(); break
@@ -149,7 +152,7 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
     return { id: n.id, type: 'step', position: p, selected: selected.includes(n.id), data: {
       step: n, index: i, enter: port(before, Position.Left), exit: port(after, Position.Right),
       detail: [nodeChord(n), n.weapon != null ? project.build.weapons[n.weapon] : undefined].filter(Boolean).join(' · ')
-        || (n.kind === 'loop' ? `×${n.count}` : n.duration_us ? `${fmt(ms(n.duration_us))} ms` : ''),
+        || (n.kind === 'loop' ? `×${n.count}` : n.duration_us ? `${seconds(n.duration_us)} s` : ''),
       glowing: phase?.kind === 'play' && phase.state === 'active' && phase.elapsed_us >= n.start_us && phase.elapsed_us <= endAt(n),
     } }
   })
@@ -166,22 +169,9 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
   }, [])
   const onNodesChange: OnNodesChange<FlowStep> = useCallback(changes => {
     for (const c of changes) {
-      if (c.type === 'position' && c.position) setDrag(old => ({ ...old, [c.id]: c.position! }))
       if (c.type === 'select') setSelected(old => c.selected ? [...old.filter(id => id !== c.id), c.id] : old.filter(id => id !== c.id))
     }
   }, [])
-  function commitDrag(_: unknown, _node: FlowStep, moved: FlowStep[]) {
-    const next = { ...view.positions, ...drag, ...Object.fromEntries(moved.map(n => [n.id, n.position])) }
-    commit({ ...project, rotation: { ...project.rotation, layout: { ...view, positions: next } } })
-    setDrag({})
-  }
-  function viewport(_: unknown, v: Viewport) {
-    setZoom(v.zoom)
-    const skip = initialFit.current && !_
-    initialFit.current = false
-    if (skip) return
-    layout({ ...project, rotation: { ...project.rotation, layout: { ...view, viewport: v } } })
-  }
   const labels = project.build.labels[weapon]
   const catalog = ['special', 'skill', 'charge', 'charge_light', 'light', 'heavy', 'follow', 'alt_follow', 'heavy_follow',
     'switch', 'switch_scroll', 'move_forward', 'move_left', 'move_back', 'move_right', 'dodge', 'jump', 'crouch', 'stroll',
@@ -224,31 +214,30 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
           <i className="v-divider" /><IconButton label="复制所选节点" onClick={copy} disabled={!selected.length}><Copy size={15} /></IconButton>
           <IconButton label="粘贴节点" onClick={() => guard(paste)}><Clipboard size={15} /></IconButton>
           <IconButton label="删除所选连线" onClick={removeConnections} disabled={!edges.some(edge => edge.selected)}><Unlink2 size={15} /></IconButton>
-          <Button icon={<LayoutGrid size={14} />} onClick={autoLayout}>自动排版</Button>
         </div>
         <div className="flow-area" ref={area}>
+          <div className="fixed-flow" style={{ height: canvasHeight }}>
           <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><defs>
             {[['flow-arrow','var(--path)'],['selected-arrow','var(--green)']].map(([id, stroke]) =>
               <marker key={id} id={id} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto">
                 <path d="M 0 1 L 8 5 L 0 9" fill="none" stroke={stroke} strokeWidth="1.4" /></marker>)}
           </defs></svg>
           <ReactFlow<FlowStep, Edge> nodes={flowData} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-            minZoom={minimumZoom} maxZoom={4} selectionOnDrag panOnDrag={[1, 2]} multiSelectionKeyCode={['Shift','Control']}
-            defaultViewport={view.viewport ?? undefined} fitView={!view.viewport} fitViewOptions={{ padding: 0.19, maxZoom: 1.2 }}
-            onInit={i => { flow.current = i; setZoom(i.getZoom()) }} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onNodeDragStop={commitDrag}
-            onMoveEnd={viewport} onPaneClick={() => { setSelected([]); setSelectedEdges([]) }} deleteKeyCode={null} colorMode="light"
+            viewport={{ x: 0, y: 0, zoom: 1 }} minZoom={1} maxZoom={1}
+            nodesDraggable={false} panOnDrag={false} panOnScroll={false} zoomOnScroll={false}
+            zoomOnPinch={false} zoomOnDoubleClick={false} preventScrolling={false} autoPanOnNodeFocus={false}
+            selectionOnDrag multiSelectionKeyCode={['Shift','Control']}
+            onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
+            onPaneClick={() => { setSelected([]); setSelectedEdges([]) }} deleteKeyCode={null} colorMode="light"
             reconnectRadius={12} onConnect={c => guard(() => update(connectNodes(nodes, c.source, c.target)))}
             onReconnect={(edge, c) => guard(() => {
               update(connectNodes(nodes, c.source, c.target, edge.target === c.target ? 'target' : 'source'))
               setSelectedEdges([c.source + '/' + c.target])
             })} proOptions={{ hideAttribution: true }}>
-            <Background gap={21} size={1.2} color="var(--grid)" variant={BackgroundVariant.Dots} />
-            <Controls position="bottom-left" showInteractive={false} />
-            <MiniMap position="bottom-right" pannable zoomable style={{ width: 100, height: 59 }}
-              nodeColor={n => n.selected ? '#2b6548' : '#b3a27e'} maskColor="rgba(234, 225, 207, .75)" />
           </ReactFlow>
+          </div>
         </div>
-        <div className="canvas-foot"><span className="spacer" />{selected.length > 1 && <><input aria-label="片段平移毫秒" type="number" value={offset} onChange={e => setOffset(e.target.valueAsNumber || 0)} /><Button onClick={() => guard(() => update(moveFragment(nodes, selected, us(offset))))}>平移 ms</Button></>}<button className="text-button" onClick={moveCamera}>{Math.round(zoom * 100)}% · 适应画布</button></div>
+        <div className="canvas-foot"><span className="spacer" />{selected.length > 1 && <><input aria-label="片段平移秒" type="number" step="0.001" value={offset} onChange={e => setOffset(e.target.valueAsNumber || 0)} /><Button onClick={() => guard(() => update(moveFragment(nodes, selected, fromSeconds(offset))))}>平移 s</Button></>}<span>固定排列 · Shift / Ctrl 多选 · 前移 / 后移调整顺序</span></div>
       </section>
       <aside className="panel inspector">
         <div className="panel-title"><Scissors size={15} /><h2>节点参数</h2><span className="spacer" />{current && <span className="sub-count">{index + 1} / {nodes.length}</span>}</div>
@@ -265,18 +254,18 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
             {current.kind === 'action' && <Field label="绑定动作"><select value={current.action} onChange={e => setNode(n => ({ ...n, action: e.target.value }))}>{Object.keys(project.keymap.bindings).map(key => <option key={key} value={key}>{common[key] ?? key} · {chordLabel(project.keymap.bindings[key])}</option>)}</select></Field>}
             {editMode}
             <div className="number-grid">
-              <NumberField label="开始时刻" unit="ms" value={ms(current.start_us)} min={0} disabled={current.kind === 'start'}
-                onValue={n => guard(() => update(editTime(nodes, index, 'start', us(n), mode)))} />
-              {['action', 'combo', 'wait'].includes(current.kind) && <NumberField label={current.kind === 'wait' ? '等待时长' : '按住时长'} unit="ms" value={ms(current.duration_us)} min={0}
-                onValue={n => guard(() => update(editTime(nodes, index, 'duration', us(n), mode)))} />}
-              {['action', 'combo'].includes(current.kind) && <NumberField label="松开时刻" unit="ms" value={ms(endAt(current))} min={0}
-                onValue={n => guard(() => update(editTime(nodes, index, 'release', us(n), mode)))} />}
-              {current.kind !== 'end' && current.kind !== 'start' && <NumberField label={gapAfter(nodes, index) < 0 ? '动作间隔 · 重叠' : '动作间隔'} unit="ms" value={ms(gapAfter(nodes, index))}
-                disabled={current.kind === 'loop' && mode === 'lock'} onValue={n => guard(() => update(editTime(nodes, index, 'gap', us(n), mode)))} />}
-              {['action', 'combo'].includes(current.kind) && <NumberField label="动画占用" unit="ms" value={ms(current.animation_us ?? 0)} min={0}
-                onValue={n => guard(() => update(editTime(nodes, index, 'animation', us(n), mode)))} />}
+              <NumberField label="开始时刻" unit="s" value={toSeconds(current.start_us)} min={0} disabled={current.kind === 'start'}
+                onValue={n => guard(() => update(editTime(nodes, index, 'start', fromSeconds(n), mode)))} />
+              {['action', 'combo', 'wait'].includes(current.kind) && <NumberField label={current.kind === 'wait' ? '等待时长' : '按住时长'} unit="s" value={toSeconds(current.duration_us)} min={0}
+                onValue={n => guard(() => update(editTime(nodes, index, 'duration', fromSeconds(n), mode)))} />}
+              {['action', 'combo'].includes(current.kind) && <NumberField label="松开时刻" unit="s" value={toSeconds(endAt(current))} min={0}
+                onValue={n => guard(() => update(editTime(nodes, index, 'release', fromSeconds(n), mode)))} />}
+              {current.kind !== 'end' && current.kind !== 'start' && <NumberField label={gapAfter(nodes, index) < 0 ? '动作间隔 · 重叠' : '动作间隔'} unit="s" value={toSeconds(gapAfter(nodes, index))}
+                disabled={current.kind === 'loop' && mode === 'lock'} onValue={n => guard(() => update(editTime(nodes, index, 'gap', fromSeconds(n), mode)))} />}
+              {['action', 'combo'].includes(current.kind) && <NumberField label="动画占用" unit="s" value={toSeconds(current.animation_us ?? 0)} min={0}
+                onValue={n => guard(() => update(editTime(nodes, index, 'animation', fromSeconds(n), mode)))} />}
             </div>
-            {current.kind === 'combo' && <Atoms key={current.id} draftKey={`atoms:${project.id}:${current.id}`} atoms={current.atoms ?? []}
+            {current.kind === 'combo' && <Atoms key={current.id} draftKey={`atoms-seconds:${project.id}:${current.id}`} atoms={current.atoms ?? []}
               chord={nodeChord(current)} onApply={atoms => update(setAtoms(nodes, index, atoms, mode))} />}
             {current.kind === 'loop' && <Loop projectId={project.id} node={current} keys={project.keymap.bindings}
               onApply={(body, count, gap) => guard(() => update(setLoop(nodes, index, body, count, gap, mode)))} />}
@@ -300,7 +289,7 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
           {timelineTicks.map(t => <i key={t} style={{ left: (100 * t) + '%' }} />)}
           {nodes.filter(n => n.kind !== 'start' && n.kind !== 'end').map((n, i) => <button key={n.id}
             className={`timeline-block ${nodeTone(n)} ${selected.includes(n.id) ? 'active' : ''}`}
-            onClick={() => setSelected([n.id])} title={n.label + ' · ' + fmt(ms(n.start_us)) + ' ms'}
+            onClick={() => setSelected([n.id])} title={n.label + ' · ' + seconds(n.start_us) + ' s'}
             style={{ left: `${100 * n.start_us / (duration || 1)}%`, width: `${100 * n.duration_us / (duration || 1)}%`, top: (i % 2) * 23 + 5 }}>{n.label}</button>)}
           {phase?.kind === 'play' && phase.state === 'active' && <strong className="playhead" style={{ left: Math.min(100, 100 * phase.elapsed_us / (duration || 1)) + '%' }} />}
         </div>
@@ -312,19 +301,19 @@ export function Editor({ project, commit, layout, guard, undo, redo, canUndo, ca
 function BatchTiming({ projectId, nodes, keymap, mode, onApply }: {
   projectId: string; nodes: Step[]; keymap: Project['keymap']; mode: Mode; onApply: (changes: TimingBatch) => void
 }) {
-  const [values, setValues] = useSavedState(`batch:${projectId}`, { duration: '', gap: '', animation: '' })
+  const [values, setValues] = useSavedState(`batch-seconds:${projectId}`, { duration: '', gap: '', animation: '' })
   const fields = [['duration', '按住 / 等待时长'], ['gap', '动作间隔'], ['animation', '动画占用']] as const
   return <div className="batch-timing">
     {fields.map(([field, label]) => {
       const count = nodes.filter(n => canBatch(n, field, mode, keymap)).length
       return <Field label={`${label} · ${count} 项`} key={field}>
-        <div className="number-wrap"><input type="number" step="any" aria-label={'批量' + label}
+        <div className="number-wrap"><input type="number" step="0.001" aria-label={'批量' + label}
           disabled={!count} placeholder="留空不改" value={values[field]}
-          onChange={e => setValues({ ...values, [field]: e.target.value })}/><span>ms</span></div>
+          onChange={e => setValues({ ...values, [field]: e.target.value })}/><span>s</span></div>
       </Field>
     })}
     <Button primary disabled={!Object.values(values).some(Boolean)} onClick={() => onApply(Object.fromEntries(
-      fields.filter(([field]) => values[field].trim()).map(([field]) => [field, us(values[field])]),
+      fields.filter(([field]) => values[field].trim()).map(([field]) => [field, fromSeconds(values[field])]),
     ))}>应用到所选节点</Button>
   </div>
 }
@@ -332,26 +321,26 @@ function BatchTiming({ projectId, nodes, keymap, mode, onApply }: {
 function Atoms({ draftKey, atoms, chord, onApply }: { draftKey: string; atoms: Atom[]; chord?: string; onApply: (atoms: Atom[]) => void }) {
   const [error, setError] = useState('')
   const base = atoms.map(a => [
-    ms(a.at_us), a.order, a.op, a.code, a.op === 'wheel' ? a.value : a.op === 'move' ? `${a.dx} ${a.dy}` : '', a.repaired ? 'repaired' : '',
+    toSeconds(a.at_us), a.order, a.op, a.code, a.op === 'wheel' ? a.value : a.op === 'move' ? `${a.dx} ${a.dy}` : '', a.repaired ? 'repaired' : '',
   ].filter(x => x !== '').join(' ')).join('\n')
   const [draft, setDraft] = useSavedState<{ base: string; text: string } | null>(draftKey, null)
   const text = draft?.base === base ? draft.text : base
   return <div className="atom-editor">
     {chord && <div className="between"><span>当前回放键位</span><kbd>{chord}</kbd></div>}
     <Field label={chord ? '录制原子事件' : '原子事件'}><textarea rows={5} value={text} onChange={e => setDraft({ base, text: e.target.value })} spellCheck={false} /></Field>
-    <small>每行填写 毫秒、顺位、事件、键码。滚轮附滚动量，Move 附 dx dy。repaired 标记补齐事件。</small>
+    <small>每行填写 秒、顺位、事件、键码。滚轮附滚动量，Move 附 dx dy。repaired 标记补齐事件。</small>
     {chord && <small>应用原子事件后，此节点按填写的键码回放。</small>}
     {error && <div className="inline-error">{error}</div>}
     <Button onClick={() => {
       try {
         const next = text.trim().split(/\r?\n/).filter(s => s.trim()).map(line => {
           const [at, order, op, code, x, y, z] = line.trim().split(/\s+/)
-          if (!['down', 'up', 'wheel', 'move'].includes(op) || !code || !Number.isSafeInteger(us(at)) || !/^\d+$/.test(order))
+          if (!['down', 'up', 'wheel', 'move'].includes(op) || !code || !Number.isSafeInteger(fromSeconds(at)) || !/^\d+$/.test(order))
             throw Error('事件格式有误')
           const repaired = [x, y, z].includes('repaired')
           if (op === 'move' && (!/^[-+]?\d+$/.test(x) || !/^[-+]?\d+$/.test(y))) throw Error('位移需要整数 dx 与 dy')
           if (op === 'wheel' && !/^[-+]?\d+$/.test(x)) throw Error('滚轮需要整数滚动量')
-          return { at_us:us(at), order:Number(order), op:op as Atom['op'], code:op === 'move' ? 'Move' : keyCode(code),
+          return { at_us:fromSeconds(at), order:Number(order), op:op as Atom['op'], code:op === 'move' ? 'Move' : keyCode(code),
             repaired, value:op === 'wheel' ? Number(x) : 0, dx:op === 'move' ? Number(x) : 0, dy:op === 'move' ? Number(y) : 0 }
         })
         setError(''); onApply(next)
@@ -366,15 +355,15 @@ function Loop({ projectId, node, keys, onApply }: { projectId: string; node: Ste
   const change = (i: number, n: Step) => apply(body.map((old, j) => j === i ? n : old))
   return <div className="loop-editor">
     <div className="number-grid"><NumberField label="循环次数" min={1} max={256} value={node.count ?? 1} onValue={n => onApply(body, n, node.gap_us ?? 0)} />
-      <NumberField label="循环间隔" unit="ms" min={0} value={ms(node.gap_us ?? 0)} onValue={n => onApply(body, node.count ?? 1, us(n))} /></div>
+      <NumberField label="循环间隔" unit="s" min={0} value={toSeconds(node.gap_us ?? 0)} onValue={n => onApply(body, node.count ?? 1, fromSeconds(n))} /></div>
     <h3>循环内节点</h3>
     {body.map((n, i) => <div key={n.id} className="loop-row">
       <div className="between"><b>{n.label}</b><IconButton label="移除片段节点" disabled={body.length < 2} onClick={() => apply(body.filter(s => s.id !== n.id))}><Trash2 size={13} /></IconButton></div>
       {n.kind === 'action' && <select aria-label="片段动作" value={n.action} onChange={e => change(i, { ...n, action: e.target.value, label: common[e.target.value] ?? e.target.value })}>
         {Object.keys(keys).map(k => <option key={k} value={k}>{common[k] ?? k}</option>)}</select>}
-      <div className="number-grid"><NumberField label="片段起点" unit="ms" min={0} value={ms(n.start_us)} onValue={v => change(i, { ...n, start_us: us(v) })} />
-        {n.kind !== 'combo' && <NumberField label="片段时长" unit="ms" min={0} value={ms(n.duration_us)} onValue={v => change(i, { ...n, duration_us: us(v) })} />}</div>
-      {n.kind === 'combo' && <Atoms draftKey={`atoms:${projectId}:${n.id}`} atoms={n.atoms ?? []}
+      <div className="number-grid"><NumberField label="片段起点" unit="s" min={0} value={toSeconds(n.start_us)} onValue={v => change(i, { ...n, start_us: fromSeconds(v) })} />
+        {n.kind !== 'combo' && <NumberField label="片段时长" unit="s" min={0} value={toSeconds(n.duration_us)} onValue={v => change(i, { ...n, duration_us: fromSeconds(v) })} />}</div>
+      {n.kind === 'combo' && <Atoms draftKey={`atoms-seconds:${projectId}:${n.id}`} atoms={n.atoms ?? []}
         chord={n.recorded_chord?.length ? chordLabel(keys[n.action ?? '']) : undefined} onApply={atoms => {
         const min = Math.min(...atoms.map(a => a.at_us))
         const max = Math.max(...atoms.map(a => a.at_us))

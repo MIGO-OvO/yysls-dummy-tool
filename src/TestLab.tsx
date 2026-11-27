@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Camera, ClipboardCheck, FlaskConical, Keyboard, Play, Square, Target as TargetIcon } from 'lucide-react'
 import type { ArmedTest, Controls, Gear, PlayRequest, Project, Protocol, RunSummary, Target, Task, TestRun } from './types'
 import { call, pick, type Guard } from './ipc'
@@ -27,9 +27,9 @@ interface TestDraft {
   taskId: string
 }
 
-export function TestLab({ project, projects, target, targetUI, tasks, runs, active, guard, refresh, play,
+export function TestLab({ project, projects, target, tasks, runs, active, guard, refresh, play,
   controls, armedTest, playing, stop }: {
-  project: Project; projects: Project[]; target?: Target; targetUI: ReactNode; tasks: Task[]; runs: RunSummary[]
+  project: Project; projects: Project[]; target?: Target; tasks: Task[]; runs: RunSummary[]
   active: boolean; guard: Guard; refresh: () => Promise<unknown>; play: (request: PlayRequest, armed: boolean) => Promise<void>
   controls: Controls; armedTest: ArmedTest | null; playing: boolean; stop: () => void
 }) {
@@ -46,6 +46,14 @@ export function TestLab({ project, projects, target, targetUI, tasks, runs, acti
   const variant = { project, gear: a, baseline: null }
   const other = projects.find(p => p.id === bProject) ?? project
   const currentLength = Math.max(project.rotation.nodes.at(-1)?.start_us ?? 0, mode === 'ab' ? other.rotation.nodes.at(-1)?.start_us ?? 0 : 0)
+  const previousLength = useRef(currentLength)
+  useEffect(() => {
+    const previous = previousLength.current
+    previousLength.current = currentLength
+    if (previous === currentLength) return
+    setDraft(old => old.protocol.duration_us === previous
+      ? { ...old, protocol: { ...old.protocol, duration_us: Math.max(1000, currentLength) } } : old)
+  }, [currentLength, setDraft])
   const applyProtocol = <K extends keyof Protocol>(key: K, value: Protocol[K]) => setDraft(old => ({ ...old, protocol: { ...old.protocol, [key]: value } }))
   const makeTask = () => guard(async () => {
     const gearB = other.build.id === project.build.id ? { ...b, arts: a.arts } : b
@@ -69,38 +77,13 @@ export function TestLab({ project, projects, target, targetUI, tasks, runs, acti
       <Button icon={<Keyboard size={14}/>} disabled={disabled} onClick={() => start(withTask, true)}>准备 F{controls.test_start} 启动</Button>
     </div>
   }
-  useEffect(() => { setReady(false) }, [taskId, currentRound, a, b, mode, project.id, target?.hwnd])
-  return <div className="split-page lab">
-    <div className="stack">
-      <section className="panel content-panel">
-        <div className="panel-title"><FlaskConical size={17}/><h2>测试设置</h2></div>
-        <div className="content">
-          <div className="segment test-segment">
-            <button className={mode === 'one' ? 'on' : ''} onClick={() => update('mode', 'one')}>单轮</button>
-            <button className={mode === 'multi' ? 'on' : ''} onClick={() => update('mode', 'multi')}>多轮重复</button>
-            <button className={mode === 'ab' ? 'on' : ''} onClick={() => update('mode', 'ab')}>A/B 交替</button>
-          </div>
-          <div className="form-grid">
-            <NumberField label="计划统计时长" unit="s" min={0.001} value={protocol.duration_us / 1e6} onValue={n => applyProtocol('duration_us', Math.round(n * 1e6))} step={0.1} />
-            <NumberField label="结算截图延时" unit="s" min={0} max={60} step={0.1} value={captureDelay / 1000} onValue={n => update('captureDelay', us(n))} />
-          </div>
-          <details><summary>测试条件</summary><div className="form-grid">
-            {(['dummy','resources','buffs','origin','preparation','tails'] as const).map((key, i) => <Field key={key}
-              label={['木桩条件','起始资源与冷却','增益规则','计时起点','准备动作规则','持续伤害规则'][i]}>
-              <input value={protocol[key]} onChange={e => applyProtocol(key, e.target.value)} /></Field>)}
-          </div></details>
-          {protocol.duration_us < currentLength && <p className="inline-error">测试时长需达到轴结束时刻（{seconds(currentLength)} s）。</p>}
-          {mode !== 'one' && <div className="form-grid">
-            <Field label="任务名称"><input value={name} onChange={e => update('name', e.target.value)} /></Field>
-            <NumberField label={mode === 'ab' ? '每组轮数' : '轮数'} min={1} max={40} value={rounds} onValue={n => update('rounds', n)} />
-            <NumberField label="轮间等待" unit="s" min={0} value={interval / 1000} onValue={n => update('interval', us(n))} />
-          </div>}
-        </div>
-      </section>
-      <section className="panel content-panel"><div className="panel-title"><TargetIcon size={16}/><h2>就绪与执行</h2><span className="spacer"/>
+  useEffect(() => { setReady(false) }, [taskId, currentRound, a, b, mode, project.rotation, target?.hwnd])
+  return <div className="lab">
+      <section className="panel content-panel"><div className="panel-title"><TargetIcon size={16}/><h2>打桩测试</h2><span className="spacer"/>
         <kbd>F{controls.test_start} 启动</kbd><kbd>F{controls.test_stop} 停止</kbd></div>
-        <div className="content">{targetUI}
-          <NumberField label="执行倒计时" unit="s" min={0} max={60} step={0.5} value={delay / 1000} onValue={n => update('delay', us(n))} />
+        <div className="content">
+          <NumberField label="执行倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => update('delay', us(n))} />
+          {protocol.duration_us < currentLength && <p className="inline-error">在测试设置中将统计时长延长至 {seconds(currentLength)} s。</p>}
           {mode !== 'one' && <Button disabled={active} onClick={makeTask}>保存任务快照</Button>}
           {mode === 'one' && !task && <><label className="check"><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />已确认装备、心法、起始武器和木桩状态</label>
             {playButtons(false)}</>}
@@ -121,6 +104,33 @@ export function TestLab({ project, projects, target, targetUI, tasks, runs, acti
           </div>}
         </div>
       </section>
+    <details className="test-details"><summary>测试设置与装备 · {mode === 'one' ? '单轮' : mode === 'multi' ? '多轮重复' : 'A/B 交替'}</summary>
+    <div className="stack">
+      <section className="panel content-panel">
+        <div className="panel-title"><FlaskConical size={17}/><h2>测试设置</h2></div>
+        <div className="content">
+          <div className="segment test-segment">
+            <button className={mode === 'one' ? 'on' : ''} onClick={() => update('mode', 'one')}>单轮</button>
+            <button className={mode === 'multi' ? 'on' : ''} onClick={() => update('mode', 'multi')}>多轮重复</button>
+            <button className={mode === 'ab' ? 'on' : ''} onClick={() => update('mode', 'ab')}>A/B 交替</button>
+          </div>
+          <div className="form-grid">
+            <NumberField label="计划统计时长" unit="s" min={0.001} value={protocol.duration_us / 1e6} onValue={n => applyProtocol('duration_us', Math.round(n * 1e6))} />
+            <NumberField label="结算截图延时" unit="s" min={0} max={60} value={captureDelay / 1000} onValue={n => update('captureDelay', us(n))} />
+          </div>
+          <details><summary>测试条件</summary><div className="form-grid">
+            {(['dummy','resources','buffs','origin','preparation','tails'] as const).map((key, i) => <Field key={key}
+              label={['木桩条件','起始资源与冷却','增益规则','计时起点','准备动作规则','持续伤害规则'][i]}>
+              <input value={protocol[key]} onChange={e => applyProtocol(key, e.target.value)} /></Field>)}
+          </div></details>
+          {mode !== 'one' && <div className="form-grid">
+            <Field label="任务名称"><input value={name} onChange={e => update('name', e.target.value)} /></Field>
+            <NumberField label={mode === 'ab' ? '每组轮数' : '轮数'} min={1} max={40} value={rounds} onValue={n => update('rounds', n)} />
+            <NumberField label="轮间等待" unit="s" min={0} value={interval / 1000} onValue={n => update('interval', us(n))} />
+          </div>}
+        </div>
+      </section>
+
     </div>
     <div className="stack">
       <GearPanel group="A" project={project} value={a} onChange={g => update('a', g)} guard={guard} />
@@ -133,6 +143,7 @@ export function TestLab({ project, projects, target, targetUI, tasks, runs, acti
         }}><option value="">沿用当前方案</option>{projects.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></Field>
       </GearPanel>}
     </div>
+    </details>
   </div>
 }
 
