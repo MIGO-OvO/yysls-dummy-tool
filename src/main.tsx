@@ -12,7 +12,7 @@ import { Screenshots } from './Screenshots'
 import { call, download, pick, type Guard } from './ipc'
 import type { Boot, Completion, Controls, KeymapConfig, Phase, PlayRequest, Project, Recording, RecordingPreview, Target } from './types'
 import { blank, id, seconds } from './timing'
-import { Button, Field, IconButton } from './ui'
+import { Button, IconButton, PromptDialog } from './ui'
 import { WindowBar } from './WindowBar'
 import { UpdateDialog } from './UpdateDialog'
 import { chooseTarget, saveQueue, useSavedState, WorkspaceProvider, type SaveStatus, type Workspace } from './workspace'
@@ -71,7 +71,6 @@ function App() {
   const [preview, setPreview] = useState<RecordingPreview | null>(null)
   const [modal, setModal] = useState<'new' | 'rename' | 'copy' | null>(null)
   const [showUpdate, setShowUpdate] = useState(false)
-  const [draftName, setDraftName] = useState('')
   const projects = [...edits.values(), ...(boot?.projects.filter(p => !edits.has(p.id)) ?? [])]
   const catalog = [...projects, ...(boot?.presets.filter(p => !projects.some(saved => saved.id === p.id)) ?? [])]
   const selected = catalog.find(p => p.id === projectId) ?? catalog[0]
@@ -238,11 +237,11 @@ function App() {
   })
   if (!boot || !project) return <div className="app"><WindowBar guard={guard}/><div className="boot-screen">
     <p>{message?.error ? message.text : '正在打开本地工作台…'}</p></div></div>
-  const openModal = (mode: NonNullable<typeof modal>) => {setDraftName(mode === 'copy' ? project.name + ' · 副本' : mode === 'new' ? project.build.name + ' · 新轴' : project.name);setModal(mode)}
-  const submitModal = () => guard(async () => {
-    const name = draftName.trim()
+  const modalInitial = modal === 'copy' ? project.name + ' · 副本' : modal === 'new' ? project.build.name + ' · 新轴' : project.name
+  const submitModal = (rawName: string) => guard(async () => {
+    const name = rawName.trim()
     if (!name) throw Error('请输入方案名称')
-    const copy = { ...project, id:modal === 'rename' ? project.id : id(), name, rotation: { ...project.rotation, name } }
+    const copy = { ...project, id: modal === 'rename' ? project.id : id(), name, rotation: { ...project.rotation, name } }
     commit(modal === 'new' ? blank(copy) : copy)
     setModal(null)
   })
@@ -257,57 +256,61 @@ function App() {
     await call(armed ? 'arm_play' : 'start_play', { request })
     await refresh()
   }
+  const savedLabel = status.saving ? '正在自动保存…' : status.error ? '保存失败' : keymap || projects.some(p => p.id === project.id) ? '已自动保存' : '内置示例'
   return <WorkspaceProvider value={workspace}><div className="app">
-    <WindowBar guard={guard} onUpdate={() => setShowUpdate(true)}/>
-    <header className="topbar">
+    <WindowBar guard={guard} onUpdate={() => setShowUpdate(true)}>
       <nav aria-label="工作台导航">{tabs.map(([key,label,Icon]) => <button key={key} type="button" className={page === key ? 'on' : ''}
-        aria-current={page === key ? 'page' : undefined} onClick={() => setPage(key)}><Icon size={16}/>{label}</button>)}</nav>
-      <span className="spacer" />
-      <div className="header-actions">
-        {active && <Button primary icon={<Square size={15}/>} onClick={stop}>停止 · F{active === 'play' ? boot.controls.test_stop : boot.controls.stop}</Button>}
-        <IconButton label="导入轴方案" onClick={() => guard(async () => {
-          const path = await pick(['json'],'轴方案 JSON')
-          if (!path) return
-          const data = await call<Project>('read_json', { path })
-          const imported = await call<Project>('prepare_axis', { project: { ...data, id:id() } })
-          writeProject(imported);chooseProject(imported);setPage('editor')
-        })}><Upload size={16}/></IconButton>
-        <IconButton label="导出轴方案" onClick={() => guard(async () => {
-          await call('validate_project', { project });await download(project.name + '.json', JSON.stringify(project,null,2))
-        })}><ArrowDownToLine size={16}/></IconButton>
-        <Button primary icon={<Save size={15}/>} onClick={() => guard(saveProject)}>保存方案</Button>
-      </div>
-    </header>
+        aria-current={page === key ? 'page' : undefined} onClick={() => setPage(key)}><Icon size={15}/>{label}</button>)}</nav>
+    </WindowBar>
     <main className={`workbench page-${page}`}>
       {page !== 'editor' && <div className="page-heading"><h1>{headings[page]}</h1></div>}
       <div className="projectbar">
-        <Swords size={16}/><select aria-label="选择流派模板" value={boot.presets.some(p => p.build.id === project.build.id) ? project.build.id : ''} onChange={e => {
-          const template = boot.presets.find(p => p.build.id === e.target.value)
-          if (!template) return
-          const last = catalog.find(p => p.id === values[`last-build:${template.build.id}`] && p.build.id === template.build.id)
-          chooseProject(last ?? catalog.find(p => p.id === template.id) ?? template)
-        }}><option value="" disabled>自定义流派</option>{boot.presets.map(p => <option key={p.id} value={p.build.id}>{p.build.name}</option>)}</select>
-        <span className="slash">/</span>
-        <select aria-label="打开方案" title={`${project.build.weapons[project.rotation.starting_weapon]} 起手 · ${project.rotation.calibration}`} value={project.id} onChange={e => {
-          const p = catalog.find(p => p.id === e.target.value)
-          if (p) chooseProject(p)
-        }}>
-          <optgroup label="我的方案">{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
-          <optgroup label="内置示例">{boot.presets.filter(p => !projects.some(s => s.id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
-        </select>
-        <span className="edited" role="status">{status.saving ? '正在自动保存…' : status.error ? '保存失败' : keymap || projects.some(p => p.id === project.id) ? '已自动保存' : ''}</span>
+        <div className="project-selector">
+          <Swords size={15}/><select aria-label="选择流派模板" value={boot.presets.some(p => p.build.id === project.build.id) ? project.build.id : ''} onChange={e => {
+            const template = boot.presets.find(p => p.build.id === e.target.value)
+            if (!template) return
+            const last = catalog.find(p => p.id === values[`last-build:${template.build.id}`] && p.build.id === template.build.id)
+            chooseProject(last ?? catalog.find(p => p.id === template.id) ?? template)
+          }}><option value="" disabled>自定义流派</option>{boot.presets.map(p => <option key={p.id} value={p.build.id}>{p.build.name}</option>)}</select>
+          <span className="slash">/</span>
+          <select aria-label="打开方案" title={`${project.build.weapons[project.rotation.starting_weapon]} 起手 · ${project.rotation.calibration}`} value={project.id} onChange={e => {
+            const p = catalog.find(p => p.id === e.target.value)
+            if (p) chooseProject(p)
+          }}>
+            <optgroup label="我的方案">{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+            <optgroup label="内置示例">{boot.presets.filter(p => !projects.some(s => s.id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+          </select>
+          <span className={`edited ${status.error ? 'bad' : ''}`} role="status">{savedLabel}</span>
+        </div>
         <span className="spacer"/>
-        {page === 'editor' && <div className="operation-target">{targetUI}</div>}
-        <Button icon={<FilePlus2 size={14}/>} onClick={() => openModal('new')}>新建空轴</Button>
-        <Button onClick={() => openModal('rename')}>重命名</Button><Button onClick={() => openModal('copy')}>另存为</Button>
+        <div className="project-actions">
+          {page === 'editor' && <div className="operation-target">{targetUI}</div>}
+          <Button icon={<FilePlus2 size={13}/>} onClick={() => setModal('new')}>新建空轴</Button>
+          <Button onClick={() => setModal('rename')}>重命名</Button>
+          <Button onClick={() => setModal('copy')}>另存为</Button>
+          <i className="v-divider"/>
+          <IconButton label="导入轴方案" onClick={() => guard(async () => {
+            const path = await pick(['json'],'轴方案 JSON')
+            if (!path) return
+            const data = await call<Project>('read_json', { path })
+            const imported = await call<Project>('prepare_axis', { project: { ...data, id:id() } })
+            writeProject(imported);chooseProject(imported);setPage('editor')
+          })}><Upload size={15}/></IconButton>
+          <IconButton label="导出轴方案" onClick={() => guard(async () => {
+            await call('validate_project', { project });await download(project.name + '.json', JSON.stringify(project,null,2))
+          })}><ArrowDownToLine size={15}/></IconButton>
+          <Button accent icon={<Save size={14}/>} onClick={() => guard(saveProject)}>保存方案</Button>
+          {active && <Button primary icon={<Square size={14}/>} onClick={stop}>停止 · F{active === 'play' ? boot.controls.test_stop : boot.controls.stop}</Button>}
+        </div>
       </div>
       {status.error && <div className="inline-error shortcut-warning" role="alert">自动保存失败：{status.error}。点击「保存方案」重试。</div>}
       {boot.warning && <div className="inline-error shortcut-warning">{boot.warning}</div>}
-      {phase && <div className="phase-strip" role="status"><Activity size={15}/>
+      {phase && <div className="phase-strip" role="status"><span className="phase-dot" aria-hidden="true"/><Activity size={15}/>
         <strong>{phase.state === 'capture' ? '结算截图' : phaseLabels[phase.kind] + (phase.state === 'countdown' ? '倒计时' : '中')}</strong>
         <code>{phase.state !== 'active' ? Math.max(0, (countdownEnd-clock)/1000).toFixed(1) : seconds(phase.elapsed_us)} s</code>
         {phase.state === 'active' && <span>{phase.count} 个输入事件</span>}<span className="spacer"/>
-        {phase.state === 'countdown' && <span>请切到所选目标窗口</span>}</div>}
+        {phase.state === 'countdown' && <span>请切到所选目标窗口</span>}
+        {active && <Button primary icon={<Square size={13}/>} onClick={stop}>停止 · F{active === 'play' ? boot.controls.test_stop : boot.controls.stop}</Button>}</div>}
       {page === 'keys' && <Configuration key={project.id} project={project} controls={controls ?? boot.controls} commit={commit} setKeymap={configureKeys} guard={guard}
         saveControls={setControls} controlsPending={pendingControls} controlError={controlError} busy={!!active} />}
       {page === 'editor' && <div className="axis-workspace">
@@ -352,10 +355,13 @@ function App() {
     {showUpdate && <UpdateDialog close={() => setShowUpdate(false)} active={!!active} flushInput={flushInput}/>}
     {message && <div className={`toast ${message.error ? 'bad' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}
       <IconButton label="关闭通知" onClick={() => setMessage(null)}><X size={15}/></IconButton></div>}
-    {modal && <div className="overlay"><div className="dialog" role="dialog" aria-modal aria-label="管理方案"><div className="panel-title"><h2>{{ new:'新建空轴',rename:'重命名方案',copy:'另存为方案' }[modal]}</h2></div>
-      <div className="content"><Field label="方案名称"><input autoFocus value={draftName} onChange={e => setDraftName(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter') submitModal();if (e.key === 'Escape') setModal(null) }} /></Field>
-        <div className="row end"><Button onClick={() => setModal(null)}>取消</Button><Button primary onClick={submitModal}>确定</Button></div></div></div></div>}
+    {modal && <PromptDialog
+      title={{ new: '新建空轴', rename: '重命名方案', copy: '另存为方案' }[modal]}
+      label="方案名称"
+      initialValue={modalInitial}
+      onCancel={() => setModal(null)}
+      onConfirm={submitModal}
+    />}
   </div></WorkspaceProvider>
 }
 

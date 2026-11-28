@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { CloudDownload, Copy, Minus, Square, Swords, X } from 'lucide-react'
 import type { Guard } from './ipc'
 
-export function WindowBar({ guard, onUpdate }: { guard: Guard; onUpdate?: () => void }) {
+export function WindowBar({ guard, onUpdate, children }: { guard: Guard; onUpdate?: () => void; children?: ReactNode }) {
   const current = useMemo(() => isTauri() ? getCurrentWindow() : null, [])
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
@@ -20,11 +20,13 @@ export function WindowBar({ guard, onUpdate }: { guard: Guard; onUpdate?: () => 
   }, [current, guard])
 
   const toggle = maximized ? '还原窗口' : '最大化'
-  return <div className="window-titlebar">
-    <div className="window-drag" data-tauri-drag-region>
-      <span className="brand-logo"><Swords size={15} strokeWidth={1.8}/></span>
+  return <header className="window-titlebar">
+    <div className="window-brand">
+      <span className="brand-logo"><Swords size={14} strokeWidth={1.9}/></span>
       <strong>砺衡</strong>
     </div>
+    {children && <div className="window-nav">{children}</div>}
+    <div className="window-drag" data-tauri-drag-region />
     <div className="window-buttons">
       {current && onUpdate && <button type="button" title="软件更新" aria-label="软件更新" onClick={onUpdate}><CloudDownload size={16}/></button>}
       <button type="button" title="最小化" aria-label="最小化" disabled={!current} onClick={() => guard(() => current?.minimize())}><Minus size={15}/></button>
@@ -36,5 +38,5 @@ export function WindowBar({ guard, onUpdate }: { guard: Guard; onUpdate?: () => 
       <button type="button" className="window-close" title="关闭窗口" aria-label="关闭窗口" disabled={!current}
         onClick={() => guard(() => current?.close())}><X size={17}/></button>
     </div>
-  </div>
+  </header>
 }

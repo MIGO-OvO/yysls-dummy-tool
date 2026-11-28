@@ -78,31 +78,35 @@ export function TestLab({ project, projects, target, tasks, runs, active, guard,
     </div>
   }
   useEffect(() => { setReady(false) }, [taskId, currentRound, a, b, mode, project.rotation, target?.hwnd])
+  const modeLabel = mode === 'one' ? '单轮' : mode === 'multi' ? `多轮 ×${rounds}` : `A/B ×${rounds}`
   return <div className="lab">
-      <section className="panel content-panel operation-primary"><div className="panel-title" title={`F${controls.test_start} 启动 · F${controls.test_stop} 停止`}><TargetIcon size={16}/><h2>打桩测试</h2></div>
+      <section className="panel content-panel operation-primary"><div className="panel-title" title={`F${controls.test_start} 启动 · F${controls.test_stop} 停止`}><TargetIcon size={16}/><h2>打桩测试</h2><span className="spacer"/><span className="mode-pill">{modeLabel}</span><kbd>F{controls.test_start} / F{controls.test_stop}</kbd></div>
         <div className="content">
           <NumberField label="执行倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => update('delay', us(n))} />
           {protocol.duration_us < currentLength && <p className="inline-error">在测试设置中将统计时长延长至 {seconds(currentLength)} s。</p>}
           {mode !== 'one' && <Button disabled={active} onClick={makeTask}>保存任务快照</Button>}
-          {mode === 'one' && !task && <><label className="check"><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />已确认装备、心法、起始武器和木桩状态</label>
+          {mode === 'one' && !task && <><label className={`check ready-check ${ready ? 'on' : ''}`}><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />已确认装备、心法、起始武器和木桩状态</label>
             {playButtons(false)}</>}
 
           {task && next && <div className="task-ready">
             <div className="between"><b>{task.name}</b><code>{currentRound} / {total}</code></div>
+            <div className="progress-bar" aria-hidden="true"><i style={{ width: `${total ? Math.min(100, 100 * currentRound / total) : 0}%` }} /></div>
             {currentRound < total ? <>
               <p>下一轮 {task.b ? currentRound % 2 ? 'B' : 'A' : 'A'} · {next.gear.name} · {next.project.build.name}</p>
-              <label className="check"><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />装备与准备状态已就绪</label>
+              <label className={`check ready-check ${ready ? 'on' : ''}`}><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />装备与准备状态已就绪</label>
               {playButtons(true)}
             </> : <p>任务轮次已完成。</p>}
           </div>}
-          {playing && <Button icon={<Square size={14}/>} onClick={stop}>停止打桩 · F{controls.test_stop}</Button>}
+          {playing && <Button primary icon={<Square size={14}/>} onClick={stop}>停止打桩 · F{controls.test_stop}</Button>}
           {armedTest && !playing && <div className="task-ready">
-            <div className="row armed-state"><Keyboard size={14}/>已准备 · {armedTest.target}<kbd>F{controls.test_start}</kbd></div>
-            <Button onClick={() => guard(async () => { await call('disarm_play'); await refresh() })}>取消准备</Button>
+            <div className="between">
+              <div className="row armed-state"><Keyboard size={14}/>已准备 · {armedTest.target}<kbd>F{controls.test_start}</kbd></div>
+              <Button onClick={() => guard(async () => { await call('disarm_play'); await refresh() })}>取消准备</Button>
+            </div>
           </div>}
         </div>
       </section>
-    <details className="test-details"><summary>测试设置与装备</summary>
+    <details className="test-details"><summary>测试设置与装备<span className="summary-meta">{modeLabel} · {a.name}</span></summary>
     <div className="stack">
       <section className="panel content-panel">
         <div className="panel-title"><FlaskConical size={17}/><h2>测试设置</h2></div>
@@ -110,15 +114,15 @@ export function TestLab({ project, projects, target, tasks, runs, active, guard,
           <Field label="继续已保存任务"><select value={taskId} onChange={e => update('taskId', e.target.value)}><option value="">选择任务</option>
             {tasks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.a.project.build.name}</option>)}</select></Field>
           <div className="segment test-segment">
-            <button className={mode === 'one' ? 'on' : ''} onClick={() => update('mode', 'one')}>单轮</button>
-            <button className={mode === 'multi' ? 'on' : ''} onClick={() => update('mode', 'multi')}>多轮重复</button>
-            <button className={mode === 'ab' ? 'on' : ''} onClick={() => update('mode', 'ab')}>A/B 交替</button>
+            <button type="button" className={mode === 'one' ? 'on' : ''} onClick={() => update('mode', 'one')}>单轮</button>
+            <button type="button" className={mode === 'multi' ? 'on' : ''} onClick={() => update('mode', 'multi')}>多轮重复</button>
+            <button type="button" className={mode === 'ab' ? 'on' : ''} onClick={() => update('mode', 'ab')}>A/B 交替</button>
           </div>
           <div className="form-grid">
             <NumberField label="计划统计时长" unit="s" min={0.001} value={protocol.duration_us / 1e6} onValue={n => applyProtocol('duration_us', Math.round(n * 1e6))} />
             <NumberField label="结算截图延时" unit="s" min={0} max={60} value={captureDelay / 1000} onValue={n => update('captureDelay', us(n))} />
           </div>
-          <details><summary>测试条件</summary><div className="form-grid">
+          <details><summary><span>测试条件</span><span className="summary-meta">{protocol.dummy}</span></summary><div className="form-grid">
             {(['dummy','resources','buffs','origin','preparation','tails'] as const).map((key, i) => <Field key={key}
               label={['木桩条件','起始资源与冷却','增益规则','计时起点','准备动作规则','持续伤害规则'][i]}>
               <input value={protocol[key]} onChange={e => applyProtocol(key, e.target.value)} /></Field>)}

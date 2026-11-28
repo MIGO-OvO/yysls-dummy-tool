@@ -58,7 +58,7 @@ try {
       metadata:{currentWindow:{label:'main'}},
       transformCallback(fn){ callbacks.set(++uid,fn);return uid },
       async invoke(cmd,args={}){
-        if (cmd==='plugin:app|version')return '0.1.4'
+        if (cmd==='plugin:app|version')return '0.1.5'
         if (cmd==='check_update'){
           if (args.token==='invalid') throw Error('GitHub 令牌无效')
           return args.token==='current' ? null : '0.1.10'
@@ -200,7 +200,7 @@ try {
   const token=updateDialog.getByLabel('GitHub 只读令牌')
   const checkUpdate=updateDialog.getByRole('button',{name:'检查更新'})
   await updateButton.click()
-  await updateDialog.getByText('当前版本 v0.1.4').waitFor()
+  await updateDialog.getByText('当前版本 v0.1.5').waitFor()
   assert.ok(await checkUpdate.isDisabled())
   await token.fill('invalid')
   await checkUpdate.click()
@@ -449,6 +449,7 @@ try {
   const preview=page.locator('.shot-preview .screenshot')
   await preview.getByRole('img',{name:'结算截图原图'}).evaluate(img=>img.decode())
   await page.getByRole('button',{name:'框选识别',exact:true}).click()
+  await page.locator('.shot-crop-guide').waitFor()
   await preview.scrollIntoViewIfNeeded()
   const imageBounds=await preview.boundingBox()
   assert.ok(imageBounds)

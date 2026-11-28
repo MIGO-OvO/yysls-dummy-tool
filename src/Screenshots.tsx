@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { Camera, Crop, Images, ScanLine, Upload } from 'lucide-react'
+import { Camera, Check, Copy, Crop, Images, ScanLine, Upload } from 'lucide-react'
 import type { Evidence, ImageInfo, ImageSummary, Region } from './types'
 import { call, pick, type Guard } from './ipc'
 import { Button, Empty, NumberField, fmt, stamp } from './ui'
@@ -38,10 +38,22 @@ export function Screenshots({ images, selected, select, targetUI, hasTarget, act
         </div>
       </div>
       <div className="content list shot-list">
-        {images.map(image => <button type="button" key={image.info.id} className={image === item ? 'on' : ''}
-          onClick={() => select(image.info.id)}>
-          <b>{stamp(image.info.created_at)}</b><small>{image.info.source || '截图'}</small>
-        </button>)}
+        {images.map(image => {
+          const ocr = image.reading.ocr
+          const hasReading = ocr && (ocr.damage != null || ocr.dps != null)
+          const hasErr = Boolean(image.reading.error || (ocr && !hasReading))
+          return <button type="button" key={image.info.id} className={image === item ? 'on' : ''}
+            onClick={() => select(image.info.id)}>
+            <div className="shot-item-head">
+              <b>{stamp(image.info.created_at)}</b>
+              <span className={`shot-badge ${hasReading ? 'ok' : hasErr ? 'bad' : ''}`}>
+                {hasReading ? '已读' : hasErr ? '待框选' : '未识'}
+              </span>
+            </div>
+            <small>{image.info.source || '截图'}</small>
+            {hasReading && <small className="shot-item-nums">{fmt(ocr?.damage)} · {fmt(ocr?.dps)}/s</small>}
+          </button>
+        })}
         {!images.length && <Empty>暂无截图</Empty>}
       </div>
     </aside>
@@ -59,10 +71,22 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
   const [image, setImage] = useState<Evidence | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [region, setRegion] = useSavedState<Region | null>(`screenshot-area:${id}`, ocr?.region ?? null)
   const [drag, setDrag] = useState<Region | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const box = drag ?? (region && (region.width < width || region.height < height) ? region : null)
+  useEffect(() => {
+    if (!selecting) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { start.current = null; setDrag(null); setSelecting(false) } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selecting])
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1800)
+    return () => clearTimeout(timer)
+  }, [copied])
   useEffect(() => {
     let disposed = false
     guard(async () => {
@@ -113,11 +137,24 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
     </div>
     <div className="content shot-preview">
       <div className="shot-values">
-        <div className="metric"><span>总伤</span><strong>{fmt(ocr?.damage)}</strong></div>
-        <div className="metric"><span>秒伤</span><strong>{fmt(ocr?.dps)}</strong></div>
+        <div className="metric metric-damage">
+          <div className="shot-metric-head"><span>总伤</span>
+            {(ocr?.damage != null || ocr?.dps != null) && <button type="button" className="copy-pill" onClick={() => {
+              const text = `总伤 ${fmt(ocr?.damage)} · 秒伤 ${fmt(ocr?.dps)}`
+              void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {})
+            }}>{copied ? <><Check size={12}/>已复制</> : <><Copy size={12}/>复制</>}</button>}
+          </div>
+          <strong>{fmt(ocr?.damage)}</strong>
+        </div>
+        <div className="metric metric-dps"><span>秒伤</span><strong>{fmt(ocr?.dps)}</strong></div>
       </div>
-      {(reading.error || (ocr && ocr.damage == null && ocr.dps == null)) && <div className="inline-error" role="status">
-        {reading.error ?? '未识别到总伤和秒伤'}
+      {(reading.error || (ocr && ocr.damage == null && ocr.dps == null)) && <div className="shot-error-bar" role="status">
+        <span className="inline-error">{reading.error ?? '未识别到总伤和秒伤'}</span>
+        {image && !selecting && <Button icon={<Crop size={13}/>} disabled={loading || active} onClick={() => setSelecting(true)}>框选数字区重试</Button>}
+      </div>}
+      {selecting && <div className="shot-crop-guide" role="status">
+        <span>框选模式：在下方截图上拖动覆盖「总伤 / 秒伤」区域 · 按 <kbd>Esc</kbd> 退出</span>
+        {drag && <code>{drag.width} × {drag.height} px</code>}
       </div>}
       {image && <div className={`screenshot ${selecting ? 'choosing' : ''}`} style={{ maxWidth: `${65 * width / height}vh` }}
         onPointerDown={e => {

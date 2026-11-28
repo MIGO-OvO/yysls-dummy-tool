@@ -4,7 +4,7 @@ import { call, download, pick, type Guard } from './ipc'
 import { chordLabel, common, keyCode, keyboardCode, keyLabel, keymapPresets, recordingDefaults } from './keys'
 import { fromSeconds, toSeconds, id, seconds, us } from './timing'
 import type { Controls, Keymap, KeymapConfig, Project, RecordingPreview, RecordSummary, Target } from './types'
-import { Button, Empty, Field, IconButton, NumberField, stamp } from './ui'
+import { Button, Empty, Field, IconButton, NumberField, PromptDialog, stamp } from './ui'
 import { useSavedState } from './workspace'
 
 export function WindowField({ targets, target, onChange, refresh }: {
@@ -26,6 +26,7 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
   const activePreset = schemes.active || keymapPresets.find(preset => preset.name === project.keymap.name)?.name
   const [input, setInput] = useState<string | null>(null)
   const [chord, setChord] = useState<string[]>([])
+  const [deriveOpen, setDeriveOpen] = useState(false)
   const [slot, setSlot] = useSavedState(`action-id:${project.id}`, '')
   const [extra, setExtra] = useState(project.keymap.extra.map(keyLabel).join(', '))
   const bindings = { ...recordingDefaults, ...project.keymap.bindings }
@@ -116,11 +117,7 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
             <details><summary>编辑动作标签</summary>{Object.keys(project.keymap.bindings).map(action => <Field key={action} label={common[action] ?? action}>
               <input value={project.build.labels[i][action] ?? ''} onChange={e => label(i, action, e.target.value)} /></Field>)}</details>
           </div>)}</div>
-          <Button onClick={() => guard(() => {
-            const name = window.prompt('自定义流派名称', project.build.name + ' · 自定义')?.trim()
-            if (name) commit({ ...project, id: id(), name, template_version: 'custom-1',
-              build: { ...project.build, id: id(), name }, rotation: { ...project.rotation, name, source: '自定义组合', calibration: '待实机标定' } })
-          })}>派生为自定义组合</Button>
+          <Button onClick={() => setDeriveOpen(true)}>派生为自定义组合</Button>
         </div>
       </section>
       <section className="panel content-panel"><div className="panel-title"><Settings2 size={16} /><h2>全局控制键</h2></div>
@@ -133,6 +130,17 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
           : controlsPending && busy && <p className="muted">本轮结束后应用快捷键</p>}</div>
       </section>
     </div>
+    {deriveOpen && <PromptDialog
+      title="派生为自定义组合"
+      label="自定义流派名称"
+      initialValue={project.build.name + ' · 自定义'}
+      onCancel={() => setDeriveOpen(false)}
+      onConfirm={name => guard(() => {
+        commit({ ...project, id: id(), name, template_version: 'custom-1',
+          build: { ...project.build, id: id(), name }, rotation: { ...project.rotation, name, source: '自定义组合', calibration: '待实机标定' } })
+        setDeriveOpen(false)
+      })}
+    />}
     {input && <div className="overlay"><div className="dialog">
       <div className="panel-title"><Mouse size={16} /><h2>采集键位</h2></div>
       <div className="content">
@@ -178,9 +186,23 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, mot
   const current = records.find(r => r.id === chosen)
   const [from, setFrom] = useSavedState(`trim-from:${chosen}`, 0)
   const [to, setTo] = useSavedState(`trim-to:${chosen}`, current?.duration_us ?? 0)
+  const [renaming, setRenaming] = useState(false)
+  const [rawFilter, setRawFilter] = useState<'nomove' | 'all' | 'keys' | 'switch'>('nomove')
   const session = preview?.recording
+  const totalUs = Math.max(1, current?.duration_us ?? 1)
+  const moveCount = session ? session.raw.filter(a => a.op === 'move').length : 0
+  const effectiveFilter = rawFilter === 'nomove' && moveCount === 0 ? 'all' : rawFilter
+  const filteredRows = session ? session.raw.map((a, i) => ({ a, info: preview?.trace[i] })).filter(({ a, info }) => {
+    if (effectiveFilter === 'nomove') return a.op !== 'move'
+    if (effectiveFilter === 'keys') return a.op === 'down' || a.op === 'wheel'
+    if (effectiveFilter === 'switch') return Boolean(info?.switches)
+    return true
+  }) : []
+  const keyTicks = session ? session.raw.filter(a => a.op === 'down' || a.op === 'wheel').slice(0, 80) : []
+  const clampedFrom = Math.max(0, Math.min(from, totalUs))
+  const clampedTo = Math.max(clampedFrom, Math.min(to, totalUs))
   return <div className="records">
-      <section className="panel content-panel operation-primary"><div className="panel-title" title={`F${controls.record} 开始或停止录制 · F${controls.stop} 停止`}><Mouse size={17} /><h2>手打录制</h2></div>
+      <section className="panel content-panel operation-primary"><div className="panel-title" title={`F${controls.record} 开始或停止录制 · F${controls.stop} 停止`}><Mouse size={17} /><h2>手打录制</h2><span className="spacer"/><kbd>F{controls.record} / F{controls.stop}</kbd></div>
         <div className="content">
           <div className="form-grid"><Field label="本次起手武学"><select aria-label="本次起手武学" disabled={running}
             value={startingWeapon} onChange={e => setStartingWeapon(Number(e.target.value))}>
@@ -193,7 +215,7 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, mot
           {armedWeapon && <div className="armed-state"><Swords size={14}/><span>热键已准备 · {armedWeapon} 起手</span><kbd>F{controls.record}</kbd></div>}
         </div>
       </section>
-      <details className="record-details"><summary>录制库与裁剪</summary>
+      <details className="record-details"><summary>录制库与裁剪{records.length > 0 && <span className="summary-meta">{records.length} 条记录</span>}</summary>
       <section className="panel content-panel"><div className="panel-title"><Keyboard size={16} /><h2>原始录制</h2><span className="spacer" /><Button onClick={importRaw}>导入 JSON</Button></div>
         <div className="content list">{!records.length && <Empty>暂无录制</Empty>}
           {records.map(r => <button type="button" key={r.id} className={r.id === chosen ? 'on' : ''} onClick={() => choose(r.id)}><b>{r.name}</b><small>{r.build} · {seconds(r.duration_us)} s · {r.count} 事件</small></button>)}</div>
@@ -201,24 +223,52 @@ export function Records({ records, chosen, choose, preview, delay, setDelay, mot
     <section className="panel content-panel"><div className="panel-title"><Gamepad2 size={17} /><h2>录制预览</h2></div>
       {current && preview && session ? <div className="content">
         <div className="between"><div><h3>{current.name}</h3><p className="muted">{stamp(current.created_at)} · {current.reason} · {seconds(current.duration_us)} s</p></div><div className="row">
-          <Button onClick={() => { const name = window.prompt('录制名称', current.name)?.trim();if (name) rename(current.id, name) }}>重命名</Button>
+          <Button onClick={() => setRenaming(true)}>重命名</Button>
           <Button onClick={() => guard(async () => download(current.name + '.json', JSON.stringify({ ...session, name: current.name }, null, 2)))}>导出录制</Button></div></div>
         <p className="armed-state"><Swords size={14}/>{session.project.build.weapons[session.project.rotation.starting_weapon]} 起手 · {session.project.keymap.name}</p>
         {current.truncated.length > 0 && <span className="muted">截断键 {current.truncated.map(keyLabel).join('、')}</span>}
+        <div className="trim-box">
+          <div className="between"><span className="muted">可视化裁剪区间</span><code className="trim-span">{seconds(clampedFrom)} s — {seconds(clampedTo)} s（有效 {seconds(Math.max(0, clampedTo - clampedFrom))} s）</code></div>
+          <div className="trim-track" aria-hidden="true">
+            <div className="trim-window" style={{ left: `${100 * clampedFrom / totalUs}%`, width: `${Math.max(0.5, 100 * (clampedTo - clampedFrom) / totalUs)}%` }} />
+            {keyTicks.map(t => <i key={t.order} className="trim-tick" style={{ left: `${100 * t.at_us / totalUs}%` }} />)}
+          </div>
+          <div className="trim-sliders">
+            <input type="range" aria-label="拖动裁剪起点" min={0} max={totalUs} step={10_000} value={clampedFrom}
+              onChange={e => setFrom(Math.min(Number(e.target.value), clampedTo))} />
+            <input type="range" aria-label="拖动裁剪终点" min={0} max={totalUs} step={10_000} value={clampedTo}
+              onChange={e => setTo(Math.max(Number(e.target.value), clampedFrom))} />
+          </div>
+        </div>
         <div className="form-grid"><NumberField label="裁剪起点" unit="s" value={toSeconds(from)} min={0} onValue={n => setFrom(fromSeconds(n))} />
           <NumberField label="裁剪终点" unit="s" value={toSeconds(to)} min={0} onValue={n => setTo(fromSeconds(n))} /></div>
-        <Button primary onClick={() => convert(current.id, from, to)}>生成可编辑轴</Button>
+        <div className="between">
+          <Button primary onClick={() => convert(current.id, from, to)}>生成可编辑轴</Button>
+          <div className="filter-pills" role="group" aria-label="事件表筛选">
+            <button type="button" className={effectiveFilter === 'all' ? 'on' : ''} onClick={() => setRawFilter('all')}>全部 ({session.raw.length})</button>
+            {moveCount > 0 && <button type="button" className={effectiveFilter === 'nomove' ? 'on' : ''} onClick={() => setRawFilter('nomove')}>隐藏视角 ({moveCount})</button>}
+            <button type="button" className={effectiveFilter === 'keys' ? 'on' : ''} onClick={() => setRawFilter('keys')}>仅看按键</button>
+            <button type="button" className={effectiveFilter === 'switch' ? 'on' : ''} onClick={() => setRawFilter('switch')}>仅看换武</button>
+          </div>
+        </div>
         <div className="table-scroll raw"><table><thead><tr><th>时刻 s</th><th>输入</th><th>键位</th><th>当前武学</th><th>备注</th></tr></thead>
-          <tbody>{session.raw.slice(0, 300).map((a, i) => {
-            const info = preview.trace[i]
-            return <tr key={a.order}><td title={`顺位 ${a.order}`}>{seconds(a.at_us)}</td><td>{{ down:'按下',up:'松开',move:'视角移动',wheel:'滚轮' }[a.op]}</td>
-              <td>{a.op === 'move' ? '鼠标' : keyLabel(a.code)}</td>
-              <td className={info?.switches ? 'weapon-change' : ''}>{info && session.project.build.weapons[info.after]}</td>
-              <td>{a.repeat ? '系统重复' : info?.switches ? `换武 ×${info.switches}` : a.op === 'move' ? `${a.dx}, ${a.dy}` : a.op === 'wheel' ? a.value : ''}</td></tr>
-          })}</tbody></table></div>
-        {session.raw.length > 300 && <small className="muted">300 / {session.raw.length} 个事件</small>}
+          <tbody>{filteredRows.slice(0, 300).map(({ a, info }) => <tr key={a.order}>
+            <td title={`顺位 ${a.order}`}>{seconds(a.at_us)}</td>
+            <td>{{ down:'按下',up:'松开',move:'视角移动',wheel:'滚轮' }[a.op]}</td>
+            <td>{a.op === 'move' ? '鼠标' : keyLabel(a.code)}</td>
+            <td className={info?.switches ? 'weapon-change' : ''}>{info && session.project.build.weapons[info.after]}</td>
+            <td>{a.repeat ? '系统重复' : info?.switches ? `换武 ×${info.switches}` : a.op === 'move' ? `${a.dx}, ${a.dy}` : a.op === 'wheel' ? a.value : ''}</td>
+          </tr>)}</tbody></table></div>
+        {filteredRows.length > 300 && <small className="muted">显示 300 / {filteredRows.length} 个匹配事件</small>}
       </div> : <Empty>请选择录制</Empty>}
     </section>
     </details>
+    {renaming && current && <PromptDialog
+      title="重命名录制"
+      label="录制名称"
+      initialValue={current.name}
+      onCancel={() => setRenaming(false)}
+      onConfirm={name => { rename(current.id, name); setRenaming(false) }}
+    />}
   </div>
 }

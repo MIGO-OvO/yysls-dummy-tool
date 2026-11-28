@@ -1,7 +1,7 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
-export function Button({ icon, primary, children, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: ReactNode; primary?: boolean }) {
-  return <button type="button" className={`button ${primary ? 'primary' : ''} ${className}`} {...rest}>{icon}{children}</button>
+export function Button({ icon, primary, accent, children, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: ReactNode; primary?: boolean; accent?: boolean }) {
+  return <button type="button" className={`button ${primary ? 'primary' : accent ? 'accent' : ''} ${className}`} {...rest}>{icon}{children}</button>
 }
 export function IconButton({ label, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return <Button aria-label={label} title={label} className="icon-button" {...rest}>{children}</Button>
@@ -31,6 +31,33 @@ export function NumberField({ label, value, onValue, min, max, step, unit, disab
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); nudge(e.key === 'ArrowUp' ? 1 : -1) }
     }} />
     {unit && <span>{unit}</span>}</div></Field>
+}
+export function PromptDialog({ title, label, initialValue, confirmText = '确定', onCancel, onConfirm }: {
+  title: string; label: string; initialValue: string; confirmText?: string
+  onCancel: () => void; onConfirm: (value: string) => void
+}) {
+  const [value, setValue] = useState(initialValue)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { inputRef.current?.select() }, [])
+  const submit = () => {
+    const trimmed = value.trim()
+    if (trimmed) onConfirm(trimmed)
+  }
+  return <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onCancel() }}>
+    <div className="dialog" role="dialog" aria-modal aria-label={title}>
+      <div className="panel-title"><h2>{title}</h2></div>
+      <div className="content">
+        <Field label={label}>
+          <input ref={inputRef} autoFocus value={value} onChange={e => setValue(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') onCancel() }} />
+        </Field>
+        <div className="row end">
+          <Button onClick={onCancel}>取消</Button>
+          <Button primary disabled={!value.trim()} onClick={submit}>{confirmText}</Button>
+        </div>
+      </div>
+    </div>
+  </div>
 }
 export function Empty({ children }: { children: ReactNode }) { return <div className="empty">{children}</div> }
 export const fmt = (n: number | null | undefined) => n == null ? '—' : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(n)
