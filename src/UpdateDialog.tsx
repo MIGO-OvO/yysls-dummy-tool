@@ -1,42 +1,47 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
 import { call } from './ipc'
-import { Button, Field } from './ui'
+import { Button } from './ui'
 
-export function UpdateDialog({ close, active, flushInput }: {
+export function UpdateDialog({ close, active, flushInput, initialLatest, onChecked }: {
   close: () => void; active: boolean; flushInput: () => Promise<void>
+  initialLatest?: string | null; onChecked?: (version: string | null) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [current, setCurrent] = useState('')
-  const [token, setToken] = useState('')
-  const [latest, setLatest] = useState<string | null>()
+  const [latest, setLatest] = useState<string | null | undefined>(initialLatest)
   const [busy, setBusy] = useState<'check' | 'install' | null>(null)
   const [error, setError] = useState('')
+  const onCheckedRef = useRef(onChecked)
+  onCheckedRef.current = onChecked
 
-  useEffect(() => {
-    dialog.current?.showModal()
-    void getVersion().then(setCurrent).catch(() => {})
-  }, [])
-
-  async function check() {
+  const check = useCallback(async () => {
     setBusy('check')
     setError('')
-    setLatest(undefined)
     try {
-      setLatest(await call<string | null>('check_update', { token: token.trim() }))
+      const next = await call<string | null>('check_update')
+      setLatest(next)
+      onCheckedRef.current?.(next)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(null)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    dialog.current?.showModal()
+    void getVersion().then(setCurrent).catch(() => {})
+    void check()
+  }, [check])
 
   async function install() {
+    if (!latest) return
     setBusy('install')
     setError('')
     try {
       await flushInput()
-      await call('install_update', { token: token.trim(), version: latest })
+      await call('install_update', { version: latest })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -49,10 +54,7 @@ export function UpdateDialog({ close, active, flushInput }: {
     <div className="panel-title"><h2 id="update-title">软件更新</h2></div>
     <div className="content">
       {current && <p>当前版本 v{current}</p>}
-      <Field label="GitHub 只读令牌"><input type="password" autoFocus autoComplete="off" value={token} disabled={!!busy}
-        onChange={e => { setToken(e.target.value); setLatest(undefined); setError('') }}
-        onKeyDown={e => { if (e.key === 'Enter' && !busy && token.trim()) void check() }}/></Field>
-      <p className="muted">令牌需有此仓库的 Contents 读取权限，关闭窗口后清除。</p>
+      <p className="muted">自动检查间隔：每 10 分钟一次，下载前会校验发行版签名。</p>
       <div role="status">
         {busy === 'check' ? '正在检查 GitHub Release…' : busy === 'install' ? '正在下载并验证更新…'
           : latest === null ? '已是最新版本' : latest ? `发现 v${latest}。安装后将重新打开程序。` : null}
@@ -61,7 +63,7 @@ export function UpdateDialog({ close, active, flushInput }: {
       {error && <p className="inline-error" role="alert">{error}</p>}
       <div className="row end">
         <Button disabled={!!busy} onClick={close}>关闭</Button>
-        <Button primary={!latest} disabled={!!busy || !token.trim()} onClick={check}>检查更新</Button>
+        <Button primary={!latest} disabled={!!busy} onClick={check}>检查更新</Button>
         {latest && <Button primary disabled={!!busy || active} onClick={install}>下载并安装</Button>}
       </div>
     </div>

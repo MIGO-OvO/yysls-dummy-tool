@@ -1,6 +1,6 @@
 [package]
 name = "yysls-dummy-tool"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 default-run = "yysls-dummy-tool"
 description = "砺衡 · 燕云打桩工作台"

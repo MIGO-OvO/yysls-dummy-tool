@@ -303,8 +303,8 @@ fn finish_close(window: WebviewWindow, state: State<AppState>) -> Result<()> {
     window.destroy().map_err(err)
 }
 #[tauri::command]
-async fn install_update(app: AppHandle, token: String, version: String) -> Result<()> {
-    let update = update::latest(&app, &token)
+async fn install_update(app: AppHandle, version: String) -> Result<()> {
+    let update = update::latest(&app)
         .await?
         .filter(|update| update.version == version)
         .ok_or("GitHub Release 已变更，请重新检查更新")?;

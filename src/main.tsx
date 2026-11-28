@@ -27,6 +27,7 @@ const headings = {
   editor: '排轴工作台', keys: '键位与流派', record: '手打录制', test: '打桩测试', results: '截图与伤害',
 }
 const phaseLabels = { play: '回放', record: '录制', image: '截图' }
+const UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000
 const keymapKey = (project: Project) => `keymap:${project.build.id}`
 function withKeymap(project: Project, config?: KeymapConfig): Project {
   if (!config) return project
@@ -71,6 +72,9 @@ function App() {
   const [preview, setPreview] = useState<RecordingPreview | null>(null)
   const [modal, setModal] = useState<'new' | 'rename' | 'copy' | null>(null)
   const [showUpdate, setShowUpdate] = useState(false)
+  const [availableUpdate, setAvailableUpdate] = useState<string | null | undefined>(undefined)
+  const notifiedUpdate = useRef<string | null>(null)
+  const activeRef = useRef(false)
   const projects = [...edits.values(), ...(boot?.projects.filter(p => !edits.has(p.id)) ?? [])]
   const catalog = [...projects, ...(boot?.presets.filter(p => !projects.some(saved => saved.id === p.id)) ?? [])]
   const selected = catalog.find(p => p.id === projectId) ?? catalog[0]
@@ -79,7 +83,27 @@ function App() {
   const [startingWeapon, setStartingWeapon] = useSavedState(`record-weapon:${project?.id}`, project?.rotation.starting_weapon ?? 0, workspace)
   const target = chooseTarget(windows, preferredTarget)
   const active = phase?.kind ?? boot?.active
+  activeRef.current = !!active
   const notify = useCallback((text: string, error = false) => setMessage({ text, error }), [])
+  useEffect(() => {
+    if (!isTauri() || !boot) return
+    let disposed = false
+    const checkSilently = async () => {
+      if (activeRef.current) return
+      try {
+        const latest = await call<string | null>('check_update')
+        if (disposed) return
+        setAvailableUpdate(latest)
+        if (latest && notifiedUpdate.current !== latest) {
+          notifiedUpdate.current = latest
+          notify(`发现新版本 v${latest}，点击标题栏云下载图标即可更新`)
+        }
+      } catch {}
+    }
+    void checkSilently()
+    const timer = window.setInterval(() => void checkSilently(), UPDATE_CHECK_INTERVAL_MS)
+    return () => { disposed = true; clearInterval(timer) }
+  }, [!!boot, notify])
   const guard: Guard = useCallback(action => {
     void Promise.resolve().then(action).catch(e => notify(e instanceof Error ? e.message : String(e), true))
   }, [notify])
@@ -258,7 +282,7 @@ function App() {
   }
   const savedLabel = status.saving ? '正在自动保存…' : status.error ? '保存失败' : keymap || projects.some(p => p.id === project.id) ? '已自动保存' : '内置示例'
   return <WorkspaceProvider value={workspace}><div className="app">
-    <WindowBar guard={guard} onUpdate={() => setShowUpdate(true)}>
+    <WindowBar guard={guard} onUpdate={() => setShowUpdate(true)} updateVersion={availableUpdate}>
       <nav aria-label="工作台导航">{tabs.map(([key,label,Icon]) => <button key={key} type="button" className={page === key ? 'on' : ''}
         aria-current={page === key ? 'page' : undefined} onClick={() => setPage(key)}><Icon size={15}/>{label}</button>)}</nav>
     </WindowBar>
@@ -352,7 +376,8 @@ function App() {
           await saves.flush();await call('capture_image', { target, delayMs });await refresh()
         })} />}
     </main>
-    {showUpdate && <UpdateDialog close={() => setShowUpdate(false)} active={!!active} flushInput={flushInput}/>}
+    {showUpdate && <UpdateDialog close={() => setShowUpdate(false)} active={!!active} flushInput={flushInput}
+      initialLatest={availableUpdate} onChecked={setAvailableUpdate}/>}
     {message && <div className={`toast ${message.error ? 'bad' : ''}`} role={message.error ? 'alert' : 'status'}>{message.text}
       <IconButton label="关闭通知" onClick={() => setMessage(null)}><X size={15}/></IconButton></div>}
     {modal && <PromptDialog

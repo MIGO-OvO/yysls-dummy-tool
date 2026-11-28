@@ -66,6 +66,9 @@
   .window-buttons button { width: 42px; display: grid; place-items: center; border: 0; background: transparent; color: var(--ink); }
   .window-buttons button:focus-visible { outline-offset: -3px; }
   .window-buttons button:hover { background: #dccbae; }
+  .window-buttons .window-update { position: relative; }
+  .window-buttons .window-update.has-update { color: var(--gold); }
+  .window-buttons .update-dot { position: absolute; top: 8px; right: 11px; width: 7px; height: 7px; border-radius: 999px; background: var(--danger); box-shadow: 0 0 0 2px #eae2d2; }
   .window-buttons .window-close:hover { background: var(--danger); color: var(--on-ink); }
   nav, .header-actions, .row, .between { display: flex; align-items: center; gap: 8px; }
   nav { gap: 3px; }

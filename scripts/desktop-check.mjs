@@ -58,10 +58,12 @@ try {
       metadata:{currentWindow:{label:'main'}},
       transformCallback(fn){ callbacks.set(++uid,fn);return uid },
       async invoke(cmd,args={}){
-        if (cmd==='plugin:app|version')return '0.1.5'
+        if (cmd==='plugin:app|version')return '0.1.6'
         if (cmd==='check_update'){
-          if (args.token==='invalid') throw Error('GitHub 令牌无效')
-          return args.token==='current' ? null : '0.1.10'
+          mock.updateChecks=(mock.updateChecks??0)+1
+          const mode=mock.updateMode??'current'
+          if (mode==='error') throw Error('无法连接 GitHub，请检查网络后重试')
+          return mode==='newer' ? '0.1.10' : null
         }
         if (cmd==='install_update'){mock.installVersion=args.version;return null}
         if (cmd==='plugin:window|is_maximized')return maximized
@@ -197,27 +199,27 @@ try {
   await page.screenshot({path:output+'/workspace-1040.png'})
   const updateButton=page.getByRole('button',{name:'软件更新',exact:true})
   const updateDialog=page.getByRole('dialog',{name:'软件更新'})
-  const token=updateDialog.getByLabel('GitHub 只读令牌')
   const checkUpdate=updateDialog.getByRole('button',{name:'检查更新'})
+  await page.waitForFunction(()=>window.__wbqa.updateChecks>=1)
   await updateButton.click()
-  await updateDialog.getByText('当前版本 v0.1.5').waitFor()
-  assert.ok(await checkUpdate.isDisabled())
-  await token.fill('invalid')
-  await checkUpdate.click()
-  await updateDialog.getByRole('alert').getByText('GitHub 令牌无效').waitFor()
-  await token.fill('current')
-  await token.press('Enter')
+  await updateDialog.getByText('当前版本 v0.1.6').waitFor()
+  assert.equal(await updateDialog.getByLabel('GitHub 只读令牌').count(),0)
   await updateDialog.getByText('已是最新版本').waitFor()
-  await token.fill('newer')
+  await page.evaluate(()=>{window.__wbqa.updateMode='error'})
+  await checkUpdate.click()
+  await updateDialog.getByRole('alert').getByText('无法连接 GitHub，请检查网络后重试').waitFor()
+  await page.evaluate(()=>{window.__wbqa.updateMode='newer'})
   await checkUpdate.click()
   await updateDialog.getByText('发现 v0.1.10。安装后将重新打开程序。').waitFor()
+  await page.locator('.window-update.has-update .update-dot').waitFor()
   await page.screenshot({path:output+'/update-1040.png'})
   await updateDialog.getByRole('button',{name:'下载并安装'}).click()
   await page.waitForFunction(()=>window.__wbqa.installVersion==='0.1.10')
   await updateDialog.getByRole('button',{name:'关闭',exact:true}).click()
+  await page.evaluate(()=>{window.__wbqa.updateMode='current'})
   await updateButton.click()
-  assert.equal(await token.inputValue(),'')
-  await token.press('Escape')
+  await updateDialog.getByText('已是最新版本').waitFor()
+  await page.keyboard.press('Escape')
   await updateDialog.waitFor({state:'hidden'})
   await page.setViewportSize({width:1440,height:860})
   const setNum=async(label,value)=>{

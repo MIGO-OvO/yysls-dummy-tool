@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { CloudDownload, Copy, Minus, Square, Swords, X } from 'lucide-react'
 import type { Guard } from './ipc'
 
-export function WindowBar({ guard, onUpdate, children }: { guard: Guard; onUpdate?: () => void; children?: ReactNode }) {
+export function WindowBar({ guard, onUpdate, updateVersion, children }: { guard: Guard; onUpdate?: () => void; updateVersion?: string | null; children?: ReactNode }) {
   const current = useMemo(() => isTauri() ? getCurrentWindow() : null, [])
   const [maximized, setMaximized] = useState(false)
   useEffect(() => {
@@ -28,7 +28,10 @@ export function WindowBar({ guard, onUpdate, children }: { guard: Guard; onUpdat
     {children && <div className="window-nav">{children}</div>}
     <div className="window-drag" data-tauri-drag-region />
     <div className="window-buttons">
-      {current && onUpdate && <button type="button" title="软件更新" aria-label="软件更新" onClick={onUpdate}><CloudDownload size={16}/></button>}
+      {current && onUpdate && <button type="button" className={`window-update ${updateVersion ? 'has-update' : ''}`}
+        title={updateVersion ? `发现新版本 v${updateVersion}` : '软件更新'} aria-label="软件更新" onClick={onUpdate}>
+        <CloudDownload size={16}/>{updateVersion && <span className="update-dot" aria-hidden="true"/>}
+      </button>}
       <button type="button" title="最小化" aria-label="最小化" disabled={!current} onClick={() => guard(() => current?.minimize())}><Minus size={15}/></button>
       <button type="button" title={toggle} aria-label={toggle} disabled={!current} onClick={() => guard(async () => {
         if (!current) return
