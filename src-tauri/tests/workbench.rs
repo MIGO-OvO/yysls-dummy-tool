@@ -883,3 +883,89 @@ fn store_delete_lifecycle_removes_entries_and_images() {
     drop(db);
     fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn side_buttons_and_recording_support_arts_5_to_8_without_version_requirement() {
+    use yysls_dummy_tool::recording::{
+        analyze_recording, convert_with_ops, mark_raw, RecordingAnalyzeOptions,
+    };
+    let [keyboard, side_buttons] = keymap_presets();
+    for map in [keyboard, side_buttons] {
+        assert_eq!(map.bindings["art5"], ["K162", "K49"]);
+        assert_eq!(map.bindings["art6"], ["K162", "K50"]);
+        assert_eq!(map.bindings["art7"], ["K162", "K51"]);
+        assert_eq!(map.bindings["art8"], ["K162", "K52"]);
+    }
+
+    // Compiling with empty game_version / template_version / calibration succeeds and expands Ctrl+1..4
+    let mut p = presets().remove(0);
+    p.game_version.clear();
+    p.template_version.clear();
+    p.rotation.calibration.clear();
+    p.keymap = side_buttons.clone();
+    let mut s5 = Step::new(Kind::Action, "奇术 5", 100_000, 60_000);
+    s5.action = "art5".into();
+    let mut s8 = Step::new(Kind::Action, "奇术 8", 250_000, 60_000);
+    s8.action = "art8".into();
+    let mut nodes = vec![
+        Step::new(Kind::Start, "开始", 0, 0),
+        s5,
+        s8,
+        Step::new(Kind::End, "结束", 400_000, 0),
+    ];
+    link(&mut nodes);
+    p.rotation.nodes = nodes;
+    let plan = compile(&p).unwrap();
+    let strokes: Vec<_> = plan
+        .events
+        .iter()
+        .map(|a| (a.at_us, a.op, a.code.as_str()))
+        .collect();
+    assert_eq!(
+        strokes,
+        [
+            (100_000, Op::Down, "K162"),
+            (100_000, Op::Down, "K49"),
+            (160_000, Op::Up, "K49"),
+            (160_000, Op::Up, "K162"),
+            (250_000, Op::Down, "K162"),
+            (250_000, Op::Down, "K52"),
+            (310_000, Op::Up, "K52"),
+            (310_000, Op::Up, "K162"),
+        ]
+    );
+
+    // Recording analysis absorbs Ctrl prefix hold and emits clean Action ops for art5 & art6
+    let mut session: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    session.project.keymap = side_buttons.clone();
+    session.duration_us = 1_000_000;
+    let raw_atoms = vec![
+        Atom::key(100_000, 1, Op::Down, "K162"),
+        Atom::key(120_000, 2, Op::Down, "K49"),
+        Atom::key(170_000, 3, Op::Up, "K49"),
+        Atom::key(210_000, 4, Op::Down, "K50"),
+        Atom::key(260_000, 5, Op::Up, "K50"),
+        Atom::key(290_000, 6, Op::Up, "K162"),
+    ];
+    (session.raw, session.truncated) = mark_raw(raw_atoms);
+    let ops = analyze_recording(&session, &RecordingAnalyzeOptions::default());
+    assert_eq!(ops.len(), 2);
+    assert_eq!(ops[0].kind, Kind::Action);
+    assert_eq!(ops[0].action, "art5");
+    assert_eq!(ops[0].label, "奇术 5");
+    assert_eq!(ops[1].kind, Kind::Action);
+    assert_eq!(ops[1].action, "art6");
+    assert_eq!(ops[1].label, "奇术 6");
+    let converted = convert_with_ops(&session, &ops, 0, session.duration_us).unwrap();
+    let rec_plan = compile(&converted).unwrap();
+    assert_eq!(
+        rec_plan
+            .events
+            .iter()
+            .filter(|a| a.op == Op::Down)
+            .map(|a| a.code.as_str())
+            .collect::<Vec<_>>(),
+        ["K162", "K49", "K162", "K50"]
+    );
+}

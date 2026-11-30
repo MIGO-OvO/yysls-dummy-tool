@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Activity, Camera, CircleDot, Crosshair, Monitor, Radio, Square, XCircle } from 'lucide-react'
+import { Activity, Camera, CircleDot, Crosshair, Keyboard, Monitor, Radio, Square, XCircle } from 'lucide-react'
 import { seconds } from './timing'
 import type { HudAnchor, HudConfig, Telemetry } from './types'
 import { Button } from './ui'
@@ -9,10 +9,12 @@ interface Props {
   countdownSec: number
   targetUI: ReactNode
   hud: HudConfig
+  hotkeyPlayEnabled: boolean
   onToggleHud: (next: HudConfig) => void
   onStop: () => void
   onDisarmRecord: () => void
   onDisarmPlay: () => void
+  onEnablePlay: () => void
 }
 
 const anchorLabels: Record<HudAnchor, string> = {
@@ -27,10 +29,12 @@ export function TelemetryBar({
   countdownSec,
   targetUI,
   hud,
+  hotkeyPlayEnabled,
   onToggleHud,
   onStop,
   onDisarmRecord,
   onDisarmPlay,
+  onEnablePlay,
 }: Props) {
   const { state, elapsed_us, total_us, count, current_label, step_index, total_steps, armed_weapon, armed_project, target_title, controls } = telemetry
   const isArmed = state === 'armed_record' || state === 'armed_play'
@@ -82,7 +86,12 @@ export function TelemetryBar({
       {state === 'playing' && <div className="telemetry-meter" aria-hidden="true">
         <i style={{ width: `${progress}%` }} />
       </div>}
-      {isArmed && <Button icon={<XCircle size={13} />} onClick={state === 'armed_record' ? onDisarmRecord : onDisarmPlay}>取消待命</Button>}
+      {isArmed && <Button icon={<XCircle size={13} />} onClick={state === 'armed_record' ? onDisarmRecord : onDisarmPlay}>
+        {state === 'armed_record' ? '取消待命' : '暂停监听'}
+      </Button>}
+      {state === 'idle' && !hotkeyPlayEnabled && <Button icon={<Keyboard size={13} />} onClick={onEnablePlay}>
+        开启 F{controls.test_start} 监听
+      </Button>}
       {isBusy && <Button danger icon={<Square size={13} />} onClick={onStop}>
         停止 · F{state === 'play_countdown' || state === 'playing' || state === 'capturing' ? controls.test_stop : controls.stop}
       </Button>}

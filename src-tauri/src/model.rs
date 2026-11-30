@@ -41,6 +41,10 @@ impl Keymap {
             "move_left",
             "move_right",
             "switch_scroll",
+            "art5",
+            "art6",
+            "art7",
+            "art8",
         ] {
             if let Some(chord) = defaults.get(action) {
                 self.bindings
@@ -201,7 +205,9 @@ pub struct Layout {
 pub struct Rotation {
     pub name: String,
     pub starting_weapon: usize,
+    #[serde(default)]
     pub calibration: String,
+    #[serde(default)]
     pub source: String,
     pub nodes: Vec<Step>,
     pub layout: Layout,
@@ -213,7 +219,9 @@ pub struct Project {
     pub schema_version: u32,
     pub id: String,
     pub name: String,
+    #[serde(default)]
     pub template_version: String,
+    #[serde(default)]
     pub game_version: String,
     pub created_at: String,
     pub updated_at: String,
@@ -222,6 +230,16 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keymap_profiles: Option<KeymapProfiles>,
     pub rotation: Rotation,
+}
+impl Project {
+    pub fn fill_default_bindings(&mut self) {
+        self.keymap.fill_recording_bindings();
+        if let Some(profiles) = &mut self.keymap_profiles {
+            for km in profiles.inactive.values_mut() {
+                km.fill_recording_bindings();
+            }
+        }
+    }
 }
 pub fn wheel(c: &str) -> bool {
     matches!(c, "WheelUp" | "WheelDown" | "WheelLeft" | "WheelRight")
@@ -342,8 +360,8 @@ fn validate_step_direction(node: &Step) -> Result<()> {
 }
 fn compile_axis(p: &Project, require_connected: bool) -> Result<Plan> {
     validate_editable(p)?;
-    if p.build.weapons.iter().any(|s| s.trim().is_empty()) || p.game_version.trim().is_empty() {
-        return Err("请填写两套武学名称和游戏客户端版本".into());
+    if p.build.weapons.iter().any(|s| s.trim().is_empty()) {
+        return Err("请填写两套武学名称".into());
     }
     let nodes = &p.rotation.nodes;
     if require_connected {

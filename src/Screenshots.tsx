@@ -29,7 +29,7 @@ export function Screenshots({
   runs: RunSummary[]; tasks: Task[]; deleteImage: (id: string) => void; deleteRun: (id: string) => void
 }) {
   const [subView, setSubView] = useSavedState<'shots' | 'stats'>('results-subview', 'shots')
-  const [taskFilter, setTaskFilter] = useState('')
+  const [taskFilter, setTaskFilter] = useSavedState('results-task-filter', '')
   const [deletingShot, setDeletingShot] = useState<ImageSummary | null>(null)
   const [deletingRun, setDeletingRun] = useState<RunSummary | null>(null)
   const [editingRun, setEditingRun] = useState<RunSummary | null>(null)

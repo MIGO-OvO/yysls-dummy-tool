@@ -201,6 +201,10 @@ fn role(action: &str) -> &str {
         "art2" => "奇术 2",
         "art3" => "奇术 3",
         "art4" => "奇术 4",
+        "art5" => "奇术 5",
+        "art6" => "奇术 6",
+        "art7" => "奇术 7",
+        "art8" => "奇术 8",
         _ => action,
     }
 }
@@ -525,7 +529,7 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     p.rotation.layout = Layout::default();
     p.rotation.recorded_chords = true;
     p.rotation.source = format!("录制 {}，范围 {}–{} µs", s.id, from, to);
-    p.rotation.calibration = "手打录制，技能效果待核对".into();
+    p.rotation.calibration.clear();
     compile(&p)?;
     Ok(p)
 }
@@ -814,6 +818,58 @@ pub fn analyze_recording(
                 .get(target_action)
                 .cloned()
                 .unwrap_or_default();
+        }
+    }
+
+    // Absorb standalone modifier holds that only served as chord prefixes (e.g. Ctrl held for Ctrl+1..4)
+    let chord_ops: Vec<(Vec<String>, i64, u64)> = ops
+        .iter()
+        .filter(|op| !op.action.is_empty() && op.recorded_chord.len() > 1)
+        .map(|op| {
+            (
+                op.recorded_chord[..op.recorded_chord.len() - 1].to_vec(),
+                op.start_us,
+                op.down_order,
+            )
+        })
+        .collect();
+    if !chord_ops.is_empty() {
+        let mut prefix_indices = HashSet::new();
+        for (idx, op) in ops.iter().enumerate() {
+            if !op.action.is_empty() {
+                continue;
+            }
+            let Some(first) = op.atoms.first().filter(|a| a.op == Op::Down) else {
+                continue;
+            };
+            let p_start = (op.start_us, op.down_order);
+            let p_end = (op.start_us + op.duration_us, op.up_order);
+            let used_as_prefix = chord_ops.iter().any(|(prefixes, c_start, c_ord)| {
+                prefixes.iter().any(|code| code == &first.code)
+                    && p_start <= (*c_start, *c_ord)
+                    && (*c_start, *c_ord) <= p_end
+            });
+            if used_as_prefix {
+                prefix_indices.insert(idx);
+            }
+        }
+        if !prefix_indices.is_empty() {
+            let mut idx = 0usize;
+            ops.retain(|_| {
+                let keep = !prefix_indices.contains(&idx);
+                idx += 1;
+                keep
+            });
+            for op in &mut ops {
+                if !op.action.is_empty()
+                    && op.recorded_chord.len() > 1
+                    && !op.repaired
+                    && op.atoms.first().is_some_and(|a| a.op == Op::Down)
+                    && keymap.bindings.get(&op.action) == Some(&op.recorded_chord)
+                {
+                    op.kind = Kind::Action;
+                }
+            }
         }
     }
 
@@ -1132,7 +1188,7 @@ pub fn convert_with_ops(
     p.rotation.layout = Layout::default();
     p.rotation.recorded_chords = true;
     p.rotation.source = format!("录制 {}，范围 {}–{} µs", s.id, from, to);
-    p.rotation.calibration = "手打精修，技能效果待核对".into();
+    p.rotation.calibration.clear();
     compile(&p)?;
     Ok(p)
 }

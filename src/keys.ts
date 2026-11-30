@@ -39,11 +39,12 @@ export const common: Record<string, string> = {
   move_forward: '向前移动', move_back: '向后移动', move_left: '向左移动', move_right: '向右移动',
   dodge: '闪避 / 疾跑', jump: '跳跃', crouch: '下蹲', stroll: '漫步 / 收武器',
   art1: '奇术 1', art2: '奇术 2', art3: '奇术 3', art4: '奇术 4',
+  art5: '奇术 5', art6: '奇术 6', art7: '奇术 7', art8: '奇术 8',
 }
 export const keymapPresets: Keymap[] = definitions
 export const movementActions = ['move_forward', 'move_left', 'move_back', 'move_right'] as const
 export const recordingDefaults = Object.fromEntries(
-  [...movementActions, 'switch_scroll'].map(action => [action, keymapPresets[0].bindings[action]]),
+  [...movementActions, 'switch_scroll', 'art5', 'art6', 'art7', 'art8'].map(action => [action, keymapPresets[0].bindings[action]]),
 )
 
 export interface DirectionPreset {

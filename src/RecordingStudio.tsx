@@ -60,8 +60,8 @@ export function RecordingStudio({
   const [to, setTo] = useSavedState(`trim-to:${chosen}`, current?.duration_us ?? 0)
   const [renaming, setRenaming] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [subTab, setSubTab] = useState<'ops' | 'raw'>('ops')
-  const [rawFilter, setRawFilter] = useState<'nomove' | 'all' | 'keys' | 'switch'>('nomove')
+  const [subTab, setSubTab] = useSavedState<'ops' | 'raw'>('recording-subtab', 'ops')
+  const [rawFilter, setRawFilter] = useSavedState<'nomove' | 'all' | 'keys' | 'switch'>('recording-raw-filter', 'nomove')
   const [expandedBurst, setExpandedBurst] = useState<string | null>(null)
   const [ops, setOps] = useState<RecordedOp[]>([])
   const [options, setOptions] = useState<RecordingAnalyzeOptions>({
@@ -72,6 +72,17 @@ export function RecordingStudio({
     movement_mode: 'attach',
   })
   const [dirty, setDirty] = useState(false)
+
+  useEffect(() => {
+    if (!dirty || !current) return
+    const recordingId = current.id
+    const timer = window.setTimeout(() => {
+      void call('save_recording_edits', { id: recordingId, edits: { options, ops } })
+        .then(() => setDirty(false))
+        .catch(() => {})
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [dirty, current, options, ops])
 
   useEffect(() => {
     if (!preview) { setOps([]); setDirty(false); return }

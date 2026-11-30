@@ -1,19 +1,28 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ClipboardCheck, FlaskConical, Keyboard, Play, Square, Target as TargetIcon, Trash2 } from 'lucide-react'
+import { ClipboardCheck, FlaskConical, Keyboard, Pause, Play, Square, Target as TargetIcon, Trash2 } from 'lucide-react'
 import type { ArmedTest, Controls, Gear, PlayRequest, Project, Protocol, RunSummary, Target, Task, TestRun } from './types'
 import { call, pick, type Guard } from './ipc'
 import { id, seconds, us } from './timing'
 import { Button, ConfirmDialog, Field, IconButton, NumberField } from './ui'
-import { useSavedState } from './workspace'
+import { useSavedState, type Workspace } from './workspace'
 
 const gear = (name: string): Gear => ({ name, stats: '', arts: '', graduation: null })
-const initialProtocol = (p: Project): Protocol => ({
-  duration_us: p.rotation.nodes.at(-1)?.start_us || 1_000_000,
-  tolerance_us: 500_000, dummy: '木桩练习', resources: '满资源，技能冷却完毕', buffs: '按装备与心法配置，无外部增益',
-  origin: '倒计时归零开始执行', preparation: '倒计时内完成，轴内操作计时', tails: '统计窗口内计入',
+const defaultProtocolConditions = {
+  tolerance_us: 500_000,
+  dummy: '木桩练习',
+  resources: '满资源，技能冷却完毕',
+  buffs: '按装备与心法配置，无外部增益',
+  origin: '倒计时归零开始执行',
+  preparation: '倒计时内完成，轴内操作计时',
+  tails: '统计窗口内计入',
+}
+const initialProtocol = (p: Project, shared?: Partial<Protocol>): Protocol => ({
+  ...defaultProtocolConditions,
+  ...shared,
+  duration_us: Math.max(1000, p.rotation.nodes.at(-1)?.start_us || 1_000_000),
 })
 
-interface TestDraft {
+export interface TestDraft {
   protocol: Protocol
   a: Gear
   b: Gear
@@ -27,22 +36,120 @@ interface TestDraft {
   taskId: string
 }
 
+export interface GlobalTestDefaults {
+  delay: number
+  captureDelay: number
+  rounds: number
+  interval: number
+  protocol: Partial<Protocol>
+}
+
+export function resolveTestDraft(values: Workspace, project: Project): TestDraft {
+  const shared = (values['test-defaults'] as Partial<GlobalTestDefaults> | undefined) ?? {}
+  const fallback: TestDraft = {
+    protocol: initialProtocol(project, shared.protocol),
+    a: gear('装备 A'),
+    b: gear('装备 B'),
+    bProject: '',
+    mode: 'one',
+    rounds: shared.rounds ?? 5,
+    interval: shared.interval ?? 5000,
+    delay: shared.delay ?? 3000,
+    captureDelay: shared.captureDelay ?? 1200,
+    name: '木桩标准测试',
+    taskId: '',
+  }
+  const saved = values[`test:${project.id}`] as Partial<TestDraft> | undefined
+  if (!saved) return fallback
+  return {
+    ...fallback,
+    ...saved,
+    protocol: { ...fallback.protocol, ...saved.protocol },
+    a: { ...fallback.a, ...saved.a },
+    b: { ...fallback.b, ...saved.b },
+  }
+}
+
+export function buildPlayRequest({
+  project,
+  tasks,
+  runs,
+  target,
+  draft,
+}: {
+  project: Project
+  tasks: Task[]
+  runs: RunSummary[]
+  target?: Target
+  draft: TestDraft
+}): { request: PlayRequest | null; reason?: string } {
+  if (!target) return { request: null, reason: '请先选择目标窗口' }
+  const task = tasks.find(t => t.id === draft.taskId)
+  const variant = { project, gear: draft.a, baseline: null }
+  if (task) {
+    const currentRound = runs.filter(r => r.task_id === task.id).length
+    const total = task.rounds * (task.b ? 2 : 1)
+    if (currentRound >= total) return { request: null, reason: '当前任务轮次已完成' }
+    return {
+      request: {
+        variant,
+        protocol: task.protocol,
+        target,
+        delay_ms: draft.delay,
+        capture_delay_ms: draft.captureDelay,
+        task_id: task.id,
+      },
+    }
+  }
+  const axisLength = Math.max(1000, project.rotation.nodes.at(-1)?.start_us ?? 0)
+  const effectiveProtocol: Protocol = {
+    ...draft.protocol,
+    duration_us: Math.max(1000, draft.protocol.duration_us, axisLength),
+  }
+  return {
+    request: {
+      variant,
+      protocol: effectiveProtocol,
+      target,
+      delay_ms: draft.delay,
+      capture_delay_ms: draft.captureDelay,
+    },
+  }
+}
+
 export function TestLab({
   project, projects, target, tasks, runs, active, guard, refresh, play,
   controls, armedTest, playing, stop, deleteTask,
+  hotkeyPlayEnabled, onToggleHotkeyPlay, armPlayReason,
 }: {
   project: Project; projects: Project[]; target?: Target; tasks: Task[]; runs: RunSummary[]
-  active: boolean; guard: Guard; refresh: () => Promise<unknown>; play: (request: PlayRequest, armed: boolean) => Promise<void>
+  active: boolean; guard: Guard; refresh: () => Promise<unknown>; play: (request: PlayRequest, armed?: boolean) => Promise<void>
   controls: Controls; armedTest: ArmedTest | null; playing: boolean; stop: () => void; deleteTask: (id: string) => void
+  hotkeyPlayEnabled: boolean; onToggleHotkeyPlay: (enabled: boolean) => void; armPlayReason: string
 }) {
+  const [sharedDefaults, setSharedDefaults] = useSavedState<GlobalTestDefaults>('test-defaults', {
+    delay: 3000, captureDelay: 1200, rounds: 5, interval: 5000, protocol: {},
+  })
   const [defaults] = useState<TestDraft>(() => ({
-    protocol: initialProtocol(project), a: gear('装备 A'), b: gear('装备 B'),
-    bProject: '', mode: 'one', rounds: 5, interval: 5000, delay: 3000, captureDelay: 1200, name: '木桩标准测试', taskId: '',
+    protocol: initialProtocol(project, sharedDefaults.protocol), a: gear('装备 A'), b: gear('装备 B'),
+    bProject: '', mode: 'one', rounds: sharedDefaults.rounds ?? 5, interval: sharedDefaults.interval ?? 5000,
+    delay: sharedDefaults.delay ?? 3000, captureDelay: sharedDefaults.captureDelay ?? 1200, name: '木桩标准测试', taskId: '',
   }))
-  const [draft, setDraft] = useSavedState(`test:${project.id}`, defaults)
+  const [savedDraft, setDraft] = useSavedState(`test:${project.id}`, defaults)
+  const draft: TestDraft = {
+    ...defaults,
+    ...savedDraft,
+    protocol: { ...defaults.protocol, ...savedDraft.protocol },
+    a: { ...defaults.a, ...savedDraft.a },
+    b: { ...defaults.b, ...savedDraft.b },
+  }
   const { protocol, a, b, bProject, mode, rounds, interval, delay, captureDelay = 1200, name, taskId } = draft
-  const update = <K extends keyof TestDraft>(key: K, value: TestDraft[K]) => setDraft(old => ({ ...old, [key]: value }))
-  const [ready, setReady] = useState(false)
+  const update = <K extends keyof TestDraft>(key: K, value: TestDraft[K]) => {
+    setDraft(old => ({ ...old, [key]: value }))
+    if (key === 'delay' || key === 'captureDelay' || key === 'rounds' || key === 'interval') {
+      setSharedDefaults(old => ({ ...old, [key]: value }))
+    }
+  }
   const [confirmDeleteTask, setConfirmDeleteTask] = useState(false)
 
   const task = tasks.find(t => t.id === taskId)
@@ -58,43 +165,59 @@ export function TestLab({
     const previous = previousLength.current
     previousLength.current = currentLength
     if (previous === currentLength) return
-    setDraft(old => old.protocol.duration_us === previous
+    setDraft(old => (old.protocol.duration_us === previous || old.protocol.duration_us < currentLength)
       ? { ...old, protocol: { ...old.protocol, duration_us: Math.max(1000, currentLength) } } : old)
   }, [currentLength, setDraft])
 
-  const applyProtocol = <K extends keyof Protocol>(key: K, value: Protocol[K]) =>
+  const applyProtocol = <K extends keyof Protocol>(key: K, value: Protocol[K]) => {
     setDraft(old => ({ ...old, protocol: { ...old.protocol, [key]: value } }))
+    if (key !== 'duration_us') {
+      setSharedDefaults(old => ({ ...old, protocol: { ...old.protocol, [key]: value } }))
+    }
+  }
 
   const makeTask = () => guard(async () => {
     const gearB = other.build.id === project.build.id ? { ...b, arts: a.arts } : b
+    const effectiveProtocol = { ...protocol, duration_us: Math.max(1000, protocol.duration_us, currentLength) }
     const taskDraft: Task = {
       id: id(), name, a: variant, b: mode === 'ab' ? { project: other, gear: gearB, baseline: null } : null,
-      protocol, rounds, interval_ms: interval, schema_version: 1, created_at: '', updated_at: '',
+      protocol: effectiveProtocol, rounds, interval_ms: interval, schema_version: 1, created_at: '', updated_at: '',
     }
     await call('save_task', { task: taskDraft })
     await refresh()
     update('taskId', taskDraft.id)
-    setReady(false)
   })
 
-  const start = (withTask: boolean, armed: boolean) => guard(async () => {
-    if (!ready || !target) throw Error('请选择目标窗口并确认本轮已就绪')
-    const request = { variant, protocol, target, delay_ms: delay, capture_delay_ms: captureDelay, task_id: withTask ? taskId : undefined }
-    await play(request, armed)
-    setReady(false)
+  const start = (withTask: boolean) => guard(async () => {
+    if (!target) throw Error('请先选择目标窗口')
+    const effectiveProtocol = { ...protocol, duration_us: Math.max(1000, protocol.duration_us, currentLength) }
+    const request: PlayRequest = {
+      variant,
+      protocol: withTask && task ? task.protocol : effectiveProtocol,
+      target,
+      delay_ms: delay,
+      capture_delay_ms: captureDelay,
+      task_id: withTask ? taskId : undefined,
+    }
+    await play(request, false)
   })
 
   const playButtons = (withTask: boolean) => {
-    const disabled = active || !target || !ready
+    const disabled = active || !target
     return <div className="row">
-      <Button primary icon={<Play size={14} />} disabled={disabled} onClick={() => start(withTask, false)}>
+      <Button primary icon={<Play size={14} />} disabled={disabled} onClick={() => start(withTask)}>
         {withTask ? '开始下一轮' : '执行一轮'}
       </Button>
-      <Button icon={<Keyboard size={14} />} disabled={disabled} onClick={() => start(withTask, true)}>准备 F{controls.test_start} 启动</Button>
+      <Button
+        icon={hotkeyPlayEnabled ? <Pause size={14} /> : <Keyboard size={14} />}
+        disabled={active}
+        onClick={() => onToggleHotkeyPlay(!hotkeyPlayEnabled)}
+      >
+        {hotkeyPlayEnabled ? `暂停 F${controls.test_start} 监听` : `开启 F${controls.test_start} 监听`}
+      </Button>
     </div>
   }
 
-  useEffect(() => { setReady(false) }, [taskId, currentRound, a, b, mode, project.rotation, target?.hwnd])
   const modeLabel = mode === 'one' ? '单轮' : mode === 'multi' ? `多轮 ×${rounds}` : `A/B ×${rounds}`
 
   return <div className="split-page test-lab-page">
@@ -124,37 +247,37 @@ export function TestLab({
 
           <NumberField label="执行倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => update('delay', us(n))} />
           {protocol.duration_us < currentLength && (
-            <p className="inline-error">请在右侧测试设置中将统计时长延长至 {seconds(currentLength)} s。</p>
+            <p className="muted">当前轴长 {seconds(currentLength)} s，执行时将自动按轴长补足统计时长。</p>
           )}
           {mode !== 'one' && <Button disabled={active} onClick={makeTask}>保存任务快照</Button>}
 
-          {mode === 'one' && !task && <>
-            <label className={`check ready-check ${ready ? 'on' : ''}`}>
-              <input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />
-              已确认装备、心法、起始武器和木桩状态
-            </label>
-            {playButtons(false)}
-          </>}
+          {mode === 'one' && !task && playButtons(false)}
 
           {task && next && <div className="task-ready">
             <div className="between"><b>{task.name}</b><code>{currentRound} / {total}</code></div>
             <div className="progress-bar" aria-hidden="true"><i style={{ width: `${total ? Math.min(100, 100 * currentRound / total) : 0}%` }} /></div>
             {currentRound < total ? <>
               <p>下一轮 {task.b ? currentRound % 2 ? 'B' : 'A' : 'A'} · {next.gear.name} · {next.project.build.name}</p>
-              <label className={`check ready-check ${ready ? 'on' : ''}`}>
-                <input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} />
-                装备与准备状态已就绪
-              </label>
               {playButtons(true)}
             </> : <p>任务轮次已完成，可在「伤害与统计」查看汇总。</p>}
           </div>}
 
           {playing && <Button danger icon={<Square size={14} />} onClick={stop}>停止打桩 · F{controls.test_stop}</Button>}
-          {armedTest && !playing && <div className="task-ready">
-            <div className="between">
-              <div className="row armed-state"><Keyboard size={14} />已准备 · {armedTest.target}<kbd>F{controls.test_start}</kbd></div>
-              <Button onClick={() => guard(async () => { await call('disarm_play'); await refresh() })}>取消准备</Button>
-            </div>
+          {!playing && <div className="task-ready">
+            {hotkeyPlayEnabled ? (
+              armedTest ? (
+                <div className="between">
+                  <div className="row armed-state"><Keyboard size={14} />自动监听中 · 切到「{armedTest.target}」随时按 <kbd>F{controls.test_start}</kbd> 启动</div>
+                </div>
+              ) : (
+                <p className="muted">F{controls.test_start} 监听等待就绪：{armPlayReason || '请选择游戏窗口'}</p>
+              )
+            ) : (
+              <div className="between">
+                <span className="muted">F{controls.test_start} 快捷键监听已暂停</span>
+                <Button onClick={() => onToggleHotkeyPlay(true)}>开启 F{controls.test_start} 监听</Button>
+              </div>
+            )}
           </div>}
         </div>
       </section>

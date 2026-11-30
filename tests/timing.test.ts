@@ -138,8 +138,9 @@ test('batchEditRows and batchEditGaps support set and delta in push/lock modes a
   assert.equal(inserted[2].start_us, 140_000)
 })
 
-test('diagnoseAxis detects key conflicts, negative gaps, and animation overrun', () => {
+test('diagnoseAxis detects key conflicts, negative gaps, and animation overrun without version warnings', () => {
   const p: Project = JSON.parse(JSON.stringify(presets[0]))
+  p.game_version = ''
   p.rotation.nodes = link([
     step('start', '开始'),
     { ...step('action', 'A', 100_000, 200_000), action: 'skill', animation_us: 350_000 },
@@ -147,6 +148,7 @@ test('diagnoseAxis detects key conflicts, negative gaps, and animation overrun',
     step('end', '结束', 500_000),
   ])
   const issues = diagnoseAxis(p)
+  assert.ok(!issues.some(i => i.id === 'missing-version'))
   assert.ok(issues.some(i => i.severity === 'error' && i.title.includes('同键按住冲突')))
   assert.ok(issues.some(i => i.title.includes('动作重叠')))
   assert.ok(issues.some(i => i.title.includes('动画后摇未结束')))

@@ -33,13 +33,28 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
   const actions = [...new Set([...Object.keys(common).filter(action => action in bindings), ...Object.keys(bindings)])]
   useEffect(() => { setExtra(project.keymap.extra.map(keyLabel).join(', ')) }, [project.keymap.extra])
   const updateKeymap = (keymap: Keymap) => setKeymap({ keymap, keymap_profiles: project.keymap_profiles })
-  const bind = (action: string, values: string[]) => updateKeymap({ ...project.keymap, bindings: { ...project.keymap.bindings, [action]: values } })
+  const bind = (action: string, values: string[]) => updateKeymap({ ...project.keymap, bindings: { ...recordingDefaults, ...project.keymap.bindings, [action]: values } })
   const usePreset = (preset: Keymap) => {
-    if (activePreset === preset.name) { updateKeymap(project.keymap);return }
-    const keymap = schemes.inactive[preset.name] ?? {
-      name: preset.name, bindings: { ...project.keymap.bindings, ...preset.bindings },
-      extra: [...new Set([...preset.extra, ...project.keymap.extra])],
+    if (activePreset === preset.name) {
+      updateKeymap({
+        ...project.keymap,
+        bindings: { ...preset.bindings, ...project.keymap.bindings },
+        extra: [...new Set([...preset.extra, ...project.keymap.extra])],
+      })
+      return
     }
+    const saved = schemes.inactive[preset.name]
+    const keymap = saved
+      ? {
+          ...saved,
+          bindings: { ...preset.bindings, ...saved.bindings },
+          extra: [...new Set([...preset.extra, ...saved.extra])],
+        }
+      : {
+          name: preset.name,
+          bindings: { ...project.keymap.bindings, ...preset.bindings },
+          extra: [...new Set([...preset.extra, ...project.keymap.extra])],
+        }
     const inactive = { ...schemes.inactive }
     if (activePreset) inactive[activePreset] = project.keymap
     delete inactive[preset.name]
@@ -55,15 +70,15 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
     if (read) {
       const path = await pick(['json'], '配置 JSON')
       if (!path) return
-      const file = await call<{ schema_version: number; kind: string; value: Project[typeof kind]; template_version?: string }>('read_json', { path })
+      const file = await call<{ schema_version: number; kind: string; value: Project[typeof kind] }>('read_json', { path })
       if (file.schema_version !== 1 || file.kind !== kind) throw Error('请选择对应类型的配置文件')
-      const next = { ...project, [kind]: file.value, template_version: kind === 'build' ? (file.template_version ?? 'custom-1') : project.template_version }
+      const next = { ...project, [kind]: file.value }
       await call('validate_project', { project: next })
       if (kind === 'keymap') setKeymap({ keymap: next.keymap, keymap_profiles: { ...schemes, active: '' } })
       else commit(next)
     } else {
-      await download(`${project.name}-${kind}.json`, JSON.stringify({ schema_version: 1, kind, game_version: project.game_version,
-        template_version: project.template_version, created_at: project.created_at, updated_at: new Date().toISOString(), value: project[kind] }, null, 2))
+      await download(`${project.name}-${kind}.json`, JSON.stringify({ schema_version: 1, kind,
+        created_at: project.created_at, updated_at: new Date().toISOString(), value: project[kind] }, null, 2))
     }
   })
   return <div className="split-page">
@@ -103,18 +118,13 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
         <div className="content">
           <div className="form-grid"><Field label="流派"><input value={project.build.name} onChange={e => updateBuild(b => ({ ...b, name: e.target.value }))} /></Field>
             <Field label="起始武器"><select aria-label="起始武器" value={project.rotation.starting_weapon} onChange={e => commit({ ...project, rotation: { ...project.rotation, starting_weapon: +e.target.value } })}>
-              {project.build.weapons.map((w, i) => <option key={i} value={i}>{w}</option>)}</select></Field>
-            <Field label="游戏客户端版本"><input value={project.game_version} onChange={e => commit({ ...project, game_version: e.target.value })} /></Field>
-            <Field label="模板版本"><input value={project.template_version} onChange={e => commit({ ...project, template_version: e.target.value })} /></Field>
-            <Field label="校准状态"><select value={project.rotation.calibration} onChange={e => commit({ ...project, rotation: { ...project.rotation, calibration: e.target.value } })}>
-              {[...new Set([project.rotation.calibration, '待实机标定', '已实机标定'])].map(s => <option key={s}>{s}</option>)}</select></Field>
-            <Field label="轴来源"><input value={project.rotation.source} onChange={e => commit({ ...project, rotation: { ...project.rotation, source: e.target.value } })} /></Field></div>
+              {project.build.weapons.map((w, i) => <option key={i} value={i}>{w}</option>)}</select></Field></div>
           <div className="form-grid weapons-config">{project.build.weapons.map((weapon, i) => <div key={i}>
             <Field label={`武学 ${i + 1}`}><input value={weapon} onChange={e => {
               const text = e.target.value
               updateBuild(b => { const weapons = [...b.weapons] as typeof b.weapons; weapons[i] = text;return { ...b, weapons } })
             }} /></Field>
-            <details><summary>编辑动作标签</summary>{Object.keys(project.keymap.bindings).map(action => <Field key={action} label={common[action] ?? action}>
+            <details><summary>编辑动作标签</summary>{actions.map(action => <Field key={action} label={common[action] ?? action}>
               <input value={project.build.labels[i][action] ?? ''} onChange={e => label(i, action, e.target.value)} /></Field>)}</details>
           </div>)}</div>
           <Button onClick={() => setDeriveOpen(true)}>派生为自定义组合</Button>
@@ -136,8 +146,8 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
       initialValue={project.build.name + ' · 自定义'}
       onCancel={() => setDeriveOpen(false)}
       onConfirm={name => guard(() => {
-        commit({ ...project, id: id(), name, template_version: 'custom-1',
-          build: { ...project.build, id: id(), name }, rotation: { ...project.rotation, name, source: '自定义组合', calibration: '待实机标定' } })
+        commit({ ...project, id: id(), name,
+          build: { ...project.build, id: id(), name }, rotation: { ...project.rotation, name, source: '', calibration: '' } })
         setDeriveOpen(false)
       })}
     />}

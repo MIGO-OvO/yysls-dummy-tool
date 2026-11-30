@@ -73,8 +73,8 @@ try {
       state: mock.active === 'record' ? 'recording'
         : mock.active === 'play' ? 'playing'
         : mock.active === 'image' ? 'capturing'
-        : mock.armed_test ? 'armed_play'
-        : mock.armed_weapon ? 'armed_record' : 'idle',
+        : mock.armed_weapon ? 'armed_record'
+        : mock.armed_test ? 'armed_play' : 'idle',
       active_kind: mock.active,
       phase_state: mock.active ? 'active' : null,
       elapsed_us: 0,
@@ -215,7 +215,7 @@ try {
       metadata: { currentWindow: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++uid, fn); return uid },
       async invoke(cmd, args = {}) {
-        if (cmd === 'plugin:app|version') return '0.1.7'
+        if (cmd === 'plugin:app|version') return '0.1.8'
         if (cmd === 'check_update') {
           mock.updateChecks = (mock.updateChecks ?? 0) + 1
           const mode = mock.updateMode ?? 'current'
@@ -438,7 +438,9 @@ try {
   await page.locator('.axis-editor').waitFor()
   assert.equal(await page.locator('[data-tauri-drag-region]').count(), 1)
   assert.equal(await page.locator('.side-rail button').count(), 5)
-  await page.locator('.telemetry-bar').getByText('工作台空闲就绪').waitFor()
+  // Auto-armed immediately on startup once target window is detected
+  await page.locator('.telemetry-bar').getByText('F10 打桩待命').waitFor()
+  await page.waitForFunction(() => window.__wbqa.armedPlayRequest?.target?.title === '燕云十六声')
 
   // Window buttons check
   await page.getByRole('button', { name: '最大化', exact: true }).click()
@@ -476,7 +478,7 @@ try {
   const checkUpdate = updateDialog.getByRole('button', { name: '检查更新' })
   await page.waitForFunction(() => window.__wbqa.updateChecks >= 1)
   await updateButton.click()
-  await updateDialog.getByText('当前版本 v0.1.7').waitFor()
+  await updateDialog.getByText('当前版本 v0.1.8').waitFor()
   await page.evaluate(() => { window.__wbqa.updateMode = 'newer' })
   await checkUpdate.click()
   await updateDialog.getByText('发现 v0.1.10。安装后将重新打开程序。').waitFor()
@@ -497,6 +499,8 @@ try {
   await page.getByLabel('按住时长', { exact: true }).press('ArrowUp')
   assert.equal(await page.getByLabel('按住时长', { exact: true }).inputValue(), '0.952')
   await page.waitForFunction(() => window.__wbqa.projects[0]?.rotation.nodes.find(n => n.id === 'charge')?.duration_us === 952_000)
+  // Auto-armed F10 play snapshot automatically syncs to the latest edited axis without visiting TestLab
+  await page.waitForFunction(() => window.__wbqa.armedPlayRequest?.variant?.project?.rotation?.nodes?.find(n => n.id === 'charge')?.duration_us === 952_000)
 
   // Test mouse drag-and-drop row reordering (drag fly over slash)
   const flyHandle = page.getByRole('button', { name: '拖动排序 飞鸿踏雪' })
@@ -564,8 +568,16 @@ try {
   await rail.getByRole('button', { name: '键位流派' }).click()
   await page.getByRole('button', { name: '惯用侧键', exact: true }).click()
   assert.equal(await page.getByRole('textbox', { name: '重击', exact: true }).inputValue(), 'Mouse5')
-  await page.getByLabel('游戏客户端版本', { exact: true }).fill('回归版本')
+  assert.equal(await page.getByRole('textbox', { name: '奇术 5', exact: true }).inputValue(), 'Ctrl + 1')
+  assert.equal(await page.getByRole('textbox', { name: '奇术 6', exact: true }).inputValue(), 'Ctrl + 2')
+  assert.equal(await page.getByRole('textbox', { name: '奇术 7', exact: true }).inputValue(), 'Ctrl + 3')
+  assert.equal(await page.getByRole('textbox', { name: '奇术 8', exact: true }).inputValue(), 'Ctrl + 4')
+  assert.equal(await page.getByLabel('游戏客户端版本').count(), 0)
+  assert.equal(await page.getByLabel('模板版本').count(), 0)
+  assert.equal(await page.getByLabel('校准状态').count(), 0)
+  assert.equal(await page.getByLabel('轴来源').count(), 0)
   await page.getByRole('button', { name: '惯用键鼠', exact: true }).click()
+  await page.waitForFunction(() => window.__wbqa.projects[0]?.keymap?.name === '惯用键鼠')
 
   // Test 手打录制 page: 3-档移动模式 + F8 待命 + 连点簇展开与保存 + 生成可编辑轴
   await rail.getByRole('button', { name: '手打录制' }).click()
@@ -575,7 +587,7 @@ try {
   await recPage.getByRole('button', { name: /准备 F8/ }).click()
   await page.locator('.telemetry-bar').getByText('F8 录制待命').waitFor()
   await page.locator('.telemetry-bar').getByRole('button', { name: '取消待命' }).click()
-  await page.locator('.telemetry-bar').getByText('工作台空闲就绪').waitFor()
+  await page.locator('.telemetry-bar').getByText('F10 打桩待命').waitFor()
 
   await recPage.locator('.lib-select').filter({ hasText: /蓄力与快速连点样例/ }).click()
   await recPage.getByText('连点 ×3 · 第 3 下').waitFor()
@@ -589,18 +601,22 @@ try {
   await page.locator('[data-testid="sequence-table"]').waitFor()
   await page.locator('[data-step-id="recorded-wheel"]').waitFor()
 
-  // Test 打桩测试 page
+  // Test 打桩测试 page: no mandatory ready checkboxes, always auto-armed F10, pause/resume persists
   await rail.getByRole('button', { name: '打桩测试' }).click()
   await page.getByLabel('目标窗口', { exact: true }).selectOption('101')
   await page.getByRole('button', { name: 'A/B 交替' }).click()
   await page.getByLabel('任务名称', { exact: true }).fill('墨刃对比任务')
   await page.getByRole('button', { name: '保存任务快照' }).click()
-  await page.getByLabel('装备与准备状态已就绪').check()
-  await page.getByRole('button', { name: '准备 F10 启动', exact: true }).click()
+  assert.equal(await page.getByLabel('装备与准备状态已就绪').count(), 0)
   await page.locator('.telemetry-bar').getByText('F10 打桩待命').waitFor()
+  await page.waitForFunction(() => window.__wbqa.armedPlayRequest?.target?.hwnd === 101)
   await page.screenshot({ path: output + '/test.png' })
-  await page.getByRole('button', { name: '取消准备', exact: true }).click()
-  await page.getByLabel('装备与准备状态已就绪').check()
+  await page.getByRole('button', { name: '暂停 F10 监听', exact: true }).click()
+  await page.locator('.telemetry-bar').getByText('工作台空闲就绪').waitFor()
+  await page.waitForFunction(() => window.__wbqa.workspace['hotkey-play-enabled'] === false)
+  await page.locator('.telemetry-bar').getByRole('button', { name: '开启 F10 监听', exact: true }).click()
+  await page.locator('.telemetry-bar').getByText('F10 打桩待命').waitFor()
+  await page.waitForFunction(() => window.__wbqa.workspace['hotkey-play-enabled'] === true)
   await page.getByRole('button', { name: '开始下一轮', exact: true }).click()
 
   // Auto-routed to 伤害统计 -> 截图 OCR & 统计对比

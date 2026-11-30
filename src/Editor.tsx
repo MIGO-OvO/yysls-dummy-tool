@@ -10,7 +10,7 @@ import {
   gapAfter, insert, insertAtGap, link, removeNodes, reorderSequence, rowGapAfter, seconds,
   setAtoms, setLoop, step, toSeconds, withNodes, type Mode,
 } from './timing'
-import { chordLabel, common, keyCode } from './keys'
+import { chordLabel, common, keyCode, recordingDefaults } from './keys'
 import { Button, Empty, Field, FieldGroup, IconButton, NumberField } from './ui'
 import { DirectionPad } from './DirectionPad'
 import type { Guard } from './ipc'
@@ -44,13 +44,13 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
   const [insertTargetGap, setInsertTargetGap] = useState<number | null>(null)
   const [editingGap, setEditingGap] = useState<number | null>(null)
   const [mode, setMode] = useSavedState<Mode>('timing-mode', 'push')
-  const [batchOp, setBatchOp] = useState<'set' | 'delta'>('set')
+  const [batchOp, setBatchOp] = useSavedState<'set' | 'delta'>('batch-op', 'set')
   const [batchDuration, setBatchDuration] = useState('')
   const [batchGap, setBatchGap] = useState('')
   const [batchAnim, setBatchAnim] = useState('')
   const [weapon, setWeapon] = useSavedState(`library-weapon:${project.id}`, project.rotation.starting_weapon)
   const [filter, setFilter] = useSavedState(`library-filter:${project.id}`, '')
-  const [timelineZoom, setTimelineZoom] = useState<1 | 2 | 4>(1)
+  const [timelineZoom, setTimelineZoom] = useSavedState<1 | 2 | 4>('timeline-zoom', 1)
   const [timelineOpen, setTimelineOpen] = useSavedState('timeline-open', true)
   const [dragState, setDragState] = useState<{ fromIndex: number; overIndex: number } | null>(null)
 
@@ -73,23 +73,28 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
   const errorCount = issues.filter(i => i.severity === 'error').length
   const warnCount = issues.filter(i => i.severity === 'warn').length
 
+  const bindings = useMemo(() => ({ ...recordingDefaults, ...project.keymap.bindings }), [project.keymap.bindings])
   const update = (list: Step[]) => commit(withNodes(project, link(list)))
   const nodeChord = (n: Step) => n.kind === 'action' || n.recorded_chord?.length
-    ? chordLabel(project.keymap.bindings[n.action ?? '']) : undefined
+    ? chordLabel(bindings[n.action ?? '']) : undefined
 
   const append = (fragment: Step[]) => {
+    const missing = fragment.filter(n => n.kind === 'action' && n.action && !(n.action in project.keymap.bindings) && n.action in bindings)
+    const baseProject = missing.length
+      ? { ...project, keymap: { ...project.keymap, bindings: { ...bindings, ...project.keymap.bindings } } }
+      : project
     if (insertTargetGap !== null) {
-      update(insertAtGap(nodes, insertTargetGap, fragment))
+      commit(withNodes(baseProject, link(insertAtGap(nodes, insertTargetGap, fragment))))
       setInsertTargetGap(null)
     } else {
-      update(insert(nodes, selected.at(-1), fragment))
+      commit(withNodes(baseProject, link(insert(nodes, selected.at(-1), fragment))))
     }
     setSelected([fragment[0].id])
     setSelectedGaps([])
   }
 
   const actionStep = (key: string, label: string) => {
-    const chord = project.keymap.bindings[key]
+    const chord = bindings[key]
     const dur = chord?.length === 1 && chord[0].startsWith('Wheel') ? 0
       : key.startsWith('charge') || key.startsWith('move_') ? 500_000 : 60_000
     const n = step('action', label, 0, dur)
@@ -240,9 +245,9 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
   const labels = project.build.labels[weapon]
   const catalog = ['special', 'skill', 'charge', 'charge_light', 'light', 'heavy', 'follow', 'alt_follow', 'heavy_follow',
     'switch', 'switch_scroll', 'move_forward', 'move_left', 'move_back', 'move_right', 'dodge', 'jump', 'crouch', 'stroll',
-    'parry', 'guard', 'lock_target', 'bow', 'art1', 'art2', 'art3', 'art4', ...Object.keys(labels).filter(k => !(k in common))]
-  const aCatalog = catalog.filter(k => k in project.keymap.bindings && (labels[k] || !['charge_light', 'alt_follow', 'heavy_follow'].includes(k)) &&
-    `${labels[k] ?? ''} ${common[k] ?? k}`.toLowerCase().includes(filter.trim().toLowerCase()))
+    'parry', 'guard', 'lock_target', 'bow', 'art1', 'art2', 'art3', 'art4', 'art5', 'art6', 'art7', 'art8', ...Object.keys(labels).filter(k => !(k in common))]
+  const aCatalog = catalog.filter(k => k in bindings && (labels[k] || !['charge_light', 'alt_follow', 'heavy_follow'].includes(k)) &&
+    `${labels[k] ?? ''} ${common[k] ?? k} ${chordLabel(bindings[k])}`.toLowerCase().includes(filter.trim().toLowerCase()))
   const skillGroups = useMemo(() => {
     const coreKeys = new Set(['special', 'skill', 'charge', 'charge_light', 'light', 'heavy', 'follow', 'alt_follow', 'heavy_follow'])
     const moveKeys = new Set(['switch', 'switch_scroll', 'move_forward', 'move_left', 'move_back', 'move_right', 'dodge', 'jump', 'crouch', 'stroll', 'parry', 'guard'])
@@ -310,8 +315,8 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
               <span className={'skill-icon ' + (k.startsWith('switch') || k.startsWith('move_') ? 'green' : '')}>
                 {k.startsWith('switch') ? <ChevronsRight size={14} /> : k.startsWith('move_') ? <ArrowRight size={13} /> : k.startsWith('charge') ? <Clock3 size={13} /> : <Zap size={13} />}
               </span>
-              <span className="skill-name"><b>{labels[k] ?? common[k] ?? k}</b><small>{labels[k] ? (common[k] ?? k) : chordLabel(project.keymap.bindings[k])}</small></span>
-              {labels[k] && <kbd>{chordLabel(project.keymap.bindings[k])}</kbd>}<Plus className="add-skill" size={13} />
+              <span className="skill-name"><b>{labels[k] ?? common[k] ?? k}</b><small>{labels[k] ? (common[k] ?? k) : chordLabel(bindings[k])}</small></span>
+              {labels[k] && <kbd>{chordLabel(bindings[k])}</kbd>}<Plus className="add-skill" size={13} />
             </button>)}
           </div>)}
           {!aCatalog.length && <Empty>没有匹配的技能</Empty>}

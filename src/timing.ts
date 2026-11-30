@@ -1,5 +1,5 @@
 import type { Atom, AxisIssue, Keymap, Kind, Point, Project, Step } from './types'
-import { normalizeDirection } from './keys'
+import { keyLabel, normalizeDirection } from './keys'
 
 export const maximumUs = 3_600_000_000
 export const ms = (value: number) => value / 1000
@@ -217,7 +217,7 @@ export function withNodes(project: Project, nodes: Step[], resetLayout = false, 
   return { ...project, rotation: { ...project.rotation, nodes, layout: { positions, viewport: resetLayout ? null : project.rotation.layout.viewport } } }
 }
 export function blank(project: Project): Project {
-  const rotation = { ...project.rotation, source: '手动排轴', calibration: '待实机标定' }
+  const rotation = { ...project.rotation, source: '', calibration: '' }
   return withNodes({ ...project, rotation }, link([step('start', '开始'), step('end', '结束', 1_000_000)]), true)
 }
 
@@ -376,15 +376,6 @@ export function diagnoseAxis(project: Project): AxisIssue[] {
   const { nodes } = project.rotation
   const bindings = project.keymap.bindings
 
-  if (!project.game_version.trim() || project.game_version === '待填写') {
-    issues.push({
-      id: 'missing-version',
-      severity: 'warn',
-      title: '尚未填写游戏客户端版本',
-      detail: '建议在「键位与流派」中标明客户端版本，便于日后核对轴时效性。',
-    })
-  }
-
   for (let i = 0; i < nodes.length - 1; i++) {
     const a = nodes[i]
     const b = nodes[i + 1]
@@ -451,11 +442,12 @@ export function diagnoseAxis(project: Project): AxisIssue[] {
       const prev = list[i - 1]
       const curr = list[i]
       if (curr.start < prev.end) {
+        const label = keyLabel(code)
         issues.push({
           id: `key-conflict-${code}-${prev.step.id}-${curr.step.id}`,
           severity: 'error',
-          title: `同键按住冲突 (${code})`,
-          detail: `「${prev.step.label}」尚未松开 ${code}，此时「${curr.step.label}」再次按下会编译失败。`,
+          title: `同键按住冲突 (${label})`,
+          detail: `「${prev.step.label}」尚未松开 ${label}，此时「${curr.step.label}」再次按下会编译失败。`,
           stepId: curr.step.id,
         })
       }

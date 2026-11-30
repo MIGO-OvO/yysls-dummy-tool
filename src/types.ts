@@ -36,8 +36,8 @@ export interface Layout { positions: Record<string, Point>; viewport?: { x: numb
 export interface Rotation {
   name: string
   starting_weapon: number
-  calibration: string
-  source: string
+  calibration?: string
+  source?: string
   nodes: Step[]
   layout: Layout
 }
@@ -48,8 +48,8 @@ export interface Project {
   schema_version: number
   id: string
   name: string
-  template_version: string
-  game_version: string
+  template_version?: string
+  game_version?: string
   created_at: string
   updated_at: string
   build: BuildPreset

@@ -10,7 +10,7 @@ import {
 import { Editor } from './Editor'
 import { Configuration, WindowField } from './Configuration'
 import { RecordingStudio } from './RecordingStudio'
-import { TestLab } from './TestLab'
+import { buildPlayRequest, resolveTestDraft, TestLab } from './TestLab'
 import { Screenshots } from './Screenshots'
 import { TelemetryBar } from './TelemetryBar'
 import { HudApp } from './Hud'
@@ -76,8 +76,12 @@ function App() {
   const [delay, setDelay] = useSavedState('record-delay', 3000, workspace)
   const [motion, setMotion] = useSavedState('record-motion', false, workspace)
   const [movementMode, setMovementMode] = useSavedState<MovementMode>('record-movement-mode', 'off', workspace)
+  const [hotkeyPlayEnabled, setHotkeyPlayEnabled] = useSavedState<boolean>('hotkey-play-enabled', true, workspace)
   const [controls, setControls] = useSavedState<Controls | undefined>('controls', boot?.controls, workspace)
   const [controlError, setControlError] = useState('')
+  const [armPlayReason, setArmPlayReason] = useState('')
+  const [armRetryNonce, setArmRetryNonce] = useState(0)
+  const lastArmedSigRef = useRef('')
   const [history, setHistory] = useState<History>({ back: [], forward: [] })
   const edited = useRef(new Map<string, Project>())
   const [edits, setEdits] = useState(edited.current)
@@ -161,10 +165,7 @@ function App() {
   const configureKeys = (config: KeymapConfig) => {
     if (!project) return
     edit(keymapKey(project), () => config)
-    if (boot?.armed_test && config.keymap.bindings !== project.keymap.bindings) guard(async () => {
-      await call('disarm_play')
-      setBoot(old => old && { ...old, armed_test: null })
-    })
+    writeProject(withKeymap(project, config))
   }
 
   const undo = () => {
@@ -250,10 +251,75 @@ function App() {
   }, [edit, guard, notify, refresh, refreshWindows, showShot])
 
   useEffect(() => {
-    if (!boot || active || page === 'keys') return
+    if (!boot || active) return
     const timer = window.setInterval(refreshWindows, 3500)
     return () => clearInterval(timer)
-  }, [!!boot, active, page, refreshWindows])
+  }, [!!boot, active, refreshWindows])
+
+  const autoPlay = useMemo(() => {
+    if (!boot || !project) return { request: null as PlayRequest | null, reason: '' }
+    const draft = resolveTestDraft(values, project)
+    return buildPlayRequest({ project, tasks: boot.tasks, runs: boot.runs, target, draft })
+  }, [boot, project, values, target])
+  const autoPlaySig = useMemo(
+    () => autoPlay.request ? JSON.stringify({ request: autoPlay.request, controls: boot?.controls }) : '',
+    [autoPlay.request, boot?.controls],
+  )
+
+  useEffect(() => {
+    if (!boot || !project) return
+    if (active) {
+      lastArmedSigRef.current = ''
+      return
+    }
+    if (!hotkeyPlayEnabled || !autoPlay.request) {
+      setArmPlayReason(hotkeyPlayEnabled ? (autoPlay.reason ?? '') : '')
+      if (lastArmedSigRef.current || boot.armed_test) {
+        lastArmedSigRef.current = ''
+        void call('disarm_play')
+          .then(() => setBoot(old => old ? { ...old, armed_test: null } : old))
+          .catch(() => {})
+      }
+      return
+    }
+    if (lastArmedSigRef.current === autoPlaySig && boot.armed_test) {
+      setArmPlayReason('')
+      return
+    }
+    let cancelled = false
+    let retryTimer: number | undefined
+    const req = autoPlay.request
+    const waitMs = lastArmedSigRef.current ? 160 : 0
+    const timer = window.setTimeout(() => {
+      void call('arm_play', { request: req })
+        .then(() => {
+          if (cancelled) return
+          lastArmedSigRef.current = autoPlaySig
+          setArmPlayReason('')
+          setBoot(old => old ? { ...old, armed_test: { project: req.variant.project.name, target: req.target.title } } : old)
+        })
+        .catch(error => {
+          if (cancelled) return
+          const msg = error instanceof Error ? error.message : String(error)
+          setArmPlayReason(msg)
+          if (lastArmedSigRef.current || boot.armed_test) {
+            lastArmedSigRef.current = ''
+            void call('disarm_play')
+              .then(() => setBoot(old => old ? { ...old, armed_test: null } : old))
+              .catch(() => {})
+          }
+          const match = msg.match(/轮间等待还剩\s*(\d+)\s*秒/)
+          if (match) {
+            retryTimer = window.setTimeout(() => setArmRetryNonce(n => n + 1), (Number(match[1]) + 0.25) * 1000)
+          }
+        })
+    }, waitMs)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      if (retryTimer !== undefined) clearTimeout(retryTimer)
+    }
+  }, [active, armRetryNonce, autoPlay.reason, autoPlay.request, autoPlaySig, boot, hotkeyPlayEnabled, project])
 
   const counting = Boolean((phase && phase.state !== 'active') || (liveTelemetry && ['record_countdown', 'play_countdown', 'capturing'].includes(liveTelemetry.state)))
   useEffect(() => {
@@ -290,6 +356,7 @@ function App() {
           controls,
           project: withKeymap(candidate, workspaceRef.current[keymapKey(candidate)] as KeymapConfig | undefined),
         })
+        lastArmedSigRef.current = ''
         setBoot(old => old && { ...old, controls, warning, armed_weapon: null, armed_test: null })
         setControlError('')
       } catch (error) { setControlError(String(error)) }
@@ -298,7 +365,7 @@ function App() {
 
   const flushInput = useCallback(async () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve, 20))
     await saves.flush(true)
   }, [saves])
 
@@ -334,7 +401,7 @@ function App() {
   const telemetry: Telemetry = liveTelemetry ?? {
     state: phase ? (phase.kind === 'record' ? (phase.state === 'countdown' ? 'record_countdown' : 'recording')
       : phase.kind === 'play' ? (phase.state === 'countdown' ? 'play_countdown' : phase.state === 'capture' ? 'capturing' : 'playing') : 'capturing')
-      : boot.armed_test ? 'armed_play' : boot.armed_weapon ? 'armed_record' : 'idle',
+      : boot.armed_weapon ? 'armed_record' : boot.armed_test ? 'armed_play' : 'idle',
     active_kind: active ?? null,
     phase_state: phase?.state ?? null,
     elapsed_us: phase?.elapsed_us ?? 0,
@@ -382,13 +449,15 @@ function App() {
       countdownSec={Math.max(0, (countdownEnd - clock) / 1000)}
       targetUI={targetUI}
       hud={hud}
+      hotkeyPlayEnabled={hotkeyPlayEnabled}
       onToggleHud={next => guard(async () => {
         const applied = await call<HudConfig>('set_hud_config', { config: next, target: target ?? null })
         setHud(applied)
       })}
       onStop={stop}
       onDisarmRecord={() => guard(async () => { await call('disarm_record'); await refresh() })}
-      onDisarmPlay={() => guard(async () => { await call('disarm_play'); await refresh() })}
+      onDisarmPlay={() => setHotkeyPlayEnabled(false)}
+      onEnablePlay={() => setHotkeyPlayEnabled(true)}
     />
 
     <div className="shell-body">
@@ -421,7 +490,7 @@ function App() {
               {boot.presets.map(p => <option key={p.id} value={p.build.id}>{p.build.name}</option>)}
             </select>
             <span className="slash">/</span>
-            <select aria-label="打开方案" title={`${project.build.weapons[project.rotation.starting_weapon]} 起手 · ${project.rotation.calibration}`} value={project.id} onChange={e => {
+            <select aria-label="打开方案" title={`${project.build.weapons[project.rotation.starting_weapon]} 起手`} value={project.id} onChange={e => {
               const p = catalog.find(p => p.id === e.target.value)
               if (p) chooseProject(p)
             }}>
@@ -505,6 +574,7 @@ function App() {
             tasks={boot.tasks} runs={boot.runs}
             target={target} guard={guard} active={!!active} refresh={refresh} play={play}
             controls={boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}
+            hotkeyPlayEnabled={hotkeyPlayEnabled} onToggleHotkeyPlay={setHotkeyPlayEnabled} armPlayReason={armPlayReason}
             deleteTask={tid => guard(async () => { await call('delete_task', { id: tid }); await refresh(); notify('已删除测试任务') })}
           />
         )}

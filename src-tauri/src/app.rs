@@ -213,10 +213,10 @@ impl Runtime {
                 "image" => "capturing",
                 _ => "idle",
             }
-        } else if self.armed_play.is_some() {
-            "armed_play"
         } else if self.armed.is_some() {
             "armed_record"
+        } else if self.armed_play.is_some() {
+            "armed_play"
         } else {
             "idle"
         };
@@ -386,6 +386,7 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
     for project in &mut projects {
         let session = recording::source_recording(project).and_then(|id| sessions.get(id).copied());
         recording::upgrade_axis(project, session);
+        project.fill_default_bindings();
     }
     let runs = db.list::<TestRun>("run")?;
     let mut images = db.images()?;
@@ -446,6 +447,7 @@ fn prepare_axis(state: State<AppState>, mut project: Project) -> Result<Project>
             .get::<RecordingSession>("recording", id)?;
         recording::upgrade_axis(&mut project, session.as_ref());
     }
+    project.fill_default_bindings();
     compile_draft(&project)?;
     Ok(project)
 }
@@ -589,7 +591,6 @@ fn arm_record(app: AppHandle, state: State<AppState>, request: RecordRequest) ->
         check_target(&request.target, request.delay_ms)?;
         compile_draft(&request.project)?;
         rt.controls.validate(&request.project)?;
-        rt.armed_play = None;
         rt.armed = Some(request);
         sync_hud(&app, &rt, None);
     }
@@ -608,13 +609,12 @@ fn disarm_record(app: AppHandle, state: State<AppState>) -> Result<()> {
 }
 fn capture_keymap_for_mode(base: &Keymap, mode: recording::MovementMode) -> Keymap {
     let mut map = base.clone();
+    map.fill_recording_bindings();
     if mode == recording::MovementMode::Off {
         for dir in ["move_forward", "move_back", "move_left", "move_right"] {
             map.bindings.remove(dir);
         }
-        return map;
     }
-    map.fill_recording_bindings();
     map
 }
 fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
@@ -935,7 +935,6 @@ fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<
 fn arm_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> Result<()> {
     {
         let mut rt = state.runtime.lock().map_err(err)?;
-        rt.armed = None;
         rt.armed_play = Some(prepare_play(&state, &rt, request)?);
         sync_hud(&app, &rt, None);
     }

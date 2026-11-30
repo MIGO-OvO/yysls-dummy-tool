@@ -3,8 +3,6 @@
     "schema_version": 1,
     "id": "jun-example",
     "name": "裂石·钧 · 示例轴",
-    "template_version": "2026.09-r2",
-    "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
     "build": {
@@ -119,6 +117,22 @@
         ],
         "art4": [
           "K52"
+        ],
+        "art5": [
+          "K162",
+          "K49"
+        ],
+        "art6": [
+          "K162",
+          "K50"
+        ],
+        "art7": [
+          "K162",
+          "K51"
+        ],
+        "art8": [
+          "K162",
+          "K52"
         ]
       },
       "extra": [
@@ -132,7 +146,6 @@
     "rotation": {
       "name": "裂石·钧 · 示例轴",
       "starting_weapon": 0,
-      "calibration": "待实机标定",
       "source": "技能搭配参考官网推荐，时间为编辑示例。",
       "nodes": [
         {
@@ -261,8 +274,6 @@
     "schema_version": 1,
     "id": "hong-example",
     "name": "鸣金·虹 · 示例轴",
-    "template_version": "2026.09-r2",
-    "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
     "build": {
@@ -369,6 +380,22 @@
         ],
         "art4": [
           "K52"
+        ],
+        "art5": [
+          "K162",
+          "K49"
+        ],
+        "art6": [
+          "K162",
+          "K50"
+        ],
+        "art7": [
+          "K162",
+          "K51"
+        ],
+        "art8": [
+          "K162",
+          "K52"
         ]
       },
       "extra": [
@@ -382,7 +409,6 @@
     "rotation": {
       "name": "鸣金·虹 · 示例轴",
       "starting_weapon": 0,
-      "calibration": "待实机标定",
       "source": "技能名称参考官网资料，时间为编辑示例。",
       "nodes": [
         {
@@ -472,8 +498,6 @@
     "schema_version": 1,
     "id": "ying-example",
     "name": "鸣金·影 · 示例轴",
-    "template_version": "2026.09-r2",
-    "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
     "build": {
@@ -578,6 +602,22 @@
         ],
         "art4": [
           "K52"
+        ],
+        "art5": [
+          "K162",
+          "K49"
+        ],
+        "art6": [
+          "K162",
+          "K50"
+        ],
+        "art7": [
+          "K162",
+          "K51"
+        ],
+        "art8": [
+          "K162",
+          "K52"
         ]
       },
       "extra": [
@@ -591,7 +631,6 @@
     "rotation": {
       "name": "鸣金·影 · 示例轴",
       "starting_weapon": 0,
-      "calibration": "待实机标定",
       "source": "技能名称参考官网资料，时间为编辑示例。",
       "nodes": [
         {
@@ -681,8 +720,6 @@
     "schema_version": 1,
     "id": "feng-example",
     "name": "破竹·风 · 示例轴",
-    "template_version": "2026.09-r2",
-    "game_version": "待填写",
     "created_at": "2026-11-27T00:00:00Z",
     "updated_at": "2026-11-27T00:00:00Z",
     "build": {
@@ -790,6 +827,22 @@
         ],
         "art4": [
           "K52"
+        ],
+        "art5": [
+          "K162",
+          "K49"
+        ],
+        "art6": [
+          "K162",
+          "K50"
+        ],
+        "art7": [
+          "K162",
+          "K51"
+        ],
+        "art8": [
+          "K162",
+          "K52"
         ]
       },
       "extra": [
@@ -803,7 +856,6 @@
     "rotation": {
       "name": "破竹·风 · 示例轴",
       "starting_weapon": 0,
-      "calibration": "待实机标定",
       "source": "技能名称参考官网资料，时间为编辑示例。",
       "nodes": [
         {

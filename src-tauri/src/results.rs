@@ -118,15 +118,11 @@ impl Task {
         self.a.validate()?;
         if let Some(b) = &self.b {
             b.validate()?;
-            if self.a.project.game_version != b.project.game_version {
-                return Err("A/B 必须使用同一游戏版本".into());
-            }
             if self.a.project.build.id == b.project.build.id {
                 let fixed = |v: &Variant| {
                     serde_json::json!({
                         "plan":compile(&v.project).ok(),"weapons":v.project.build.weapons,"labels":v.project.build.labels,
-                        "keymap":v.project.keymap.bindings,"starting_weapon":v.project.rotation.starting_weapon,"arts":v.gear.arts,
-                        "template_version":v.project.template_version
+                        "keymap":v.project.keymap.bindings,"starting_weapon":v.project.rotation.starting_weapon,"arts":v.gear.arts
                     })
                 };
                 if fixed(&self.a) != fixed(b) {
@@ -270,7 +266,7 @@ fn cell(s: impl ToString) -> String {
     )
 }
 pub fn csv(runs: &[TestRun]) -> String {
-    let mut rows=vec!["\u{feff}轮次,组别,时间,流派,游戏版本,模板版本,方案,装备,词条,心法,毕业率,毕业率口径,毕业率版本,计划时长毫秒,结算时长毫秒,总伤害,DPS,调度P50微秒,调度P95微秒,最大偏差微秒,长轴漂移微秒,木桩,资源与冷却,增益,计时起点,准备动作,持续伤害,基准DPS,基准来源,结算备注,实机观察,OCR原文,截图ID,排除原因".to_string()];
+    let mut rows=vec!["\u{feff}轮次,组别,时间,流派,方案,装备,词条,心法,毕业率,毕业率口径,毕业率版本,计划时长毫秒,结算时长毫秒,总伤害,DPS,调度P50微秒,调度P95微秒,最大偏差微秒,长轴漂移微秒,木桩,资源与冷却,增益,计时起点,准备动作,持续伤害,基准DPS,基准来源,结算备注,实机观察,OCR原文,截图ID,排除原因".to_string()];
     for r in runs {
         let s = r.settlement.as_ref();
         let gear = &r.snapshot.gear;
@@ -284,8 +280,6 @@ pub fn csv(runs: &[TestRun]) -> String {
                 cell(&r.group),
                 cell(&r.created_at),
                 cell(&p.build.name),
-                cell(&p.game_version),
-                cell(&p.template_version),
                 cell(&p.name),
                 cell(&gear.name),
                 cell(&gear.stats),
