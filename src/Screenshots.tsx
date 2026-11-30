@@ -1,22 +1,46 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { Camera, Check, Copy, Crop, Images, ScanLine, Upload } from 'lucide-react'
-import type { Evidence, ImageInfo, ImageSummary, Region } from './types'
-import { call, pick, type Guard } from './ipc'
-import { Button, Empty, NumberField, fmt, stamp } from './ui'
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { BarChart3, Camera, Check, Copy, Crop, Download, Edit3, Images, ScanLine, Trash2, Upload } from 'lucide-react'
+import type { Evidence, ImageInfo, ImageSummary, Region, RunSummary, Settlement, Task } from './types'
+import { call, download, pick, type Guard } from './ipc'
+import { Button, ConfirmDialog, Empty, Field, IconButton, NumberField, fmt, stamp } from './ui'
+import { fromSeconds, toSeconds } from './timing'
 import { useSavedState } from './workspace'
 
 type Refresh = () => Promise<unknown>
 
-export function Screenshots({ images, selected, select, targetUI, hasTarget, active, capture, refresh, guard }: {
+function groupStats(runs: RunSummary[], group: string) {
+  const dps = runs
+    .filter(r => (r.group ?? 'A') === group && !r.exclusion && r.settlement?.dps != null)
+    .map(r => r.settlement!.dps!)
+    .sort((a, b) => a - b)
+  if (!dps.length) return null
+  const n = dps.length
+  const mean = dps.reduce((sum, v) => sum + v, 0) / n
+  const median = (dps[Math.floor((n - 1) / 2)] + dps[Math.floor(n / 2)]) / 2
+  return { n, mean, median, min: dps[0], max: dps[n - 1] }
+}
+
+export function Screenshots({
+  images, selected, select, targetUI, hasTarget, active, capture, refresh, guard,
+  runs, tasks, deleteImage, deleteRun,
+}: {
   images: ImageSummary[]; selected: string; select: (id: string) => void; targetUI: ReactNode
   hasTarget: boolean; active: boolean; capture: (delayMs: number) => void; refresh: Refresh; guard: Guard
+  runs: RunSummary[]; tasks: Task[]; deleteImage: (id: string) => void; deleteRun: (id: string) => void
 }) {
+  const [subView, setSubView] = useSavedState<'shots' | 'stats'>('results-subview', 'shots')
+  const [taskFilter, setTaskFilter] = useState('')
+  const [deletingShot, setDeletingShot] = useState<ImageSummary | null>(null)
+  const [deletingRun, setDeletingRun] = useState<RunSummary | null>(null)
+  const [editingRun, setEditingRun] = useState<RunSummary | null>(null)
+
   const item = images.find(image => image.info.id === selected) ?? images[0]
   const [delay, setDelay] = useSavedState('screenshot-delay', 3000)
   const [importing, setImporting] = useState(false)
+
   function addImage() {
     guard(async () => {
-      const path = await pick(['png','jpg','jpeg'], '结算截图')
+      const path = await pick(['png', 'jpg', 'jpeg'], '结算截图')
       if (!path) return
       setImporting(true)
       try {
@@ -26,41 +50,226 @@ export function Screenshots({ images, selected, select, targetUI, hasTarget, act
       } finally { setImporting(false) }
     })
   }
-  return <div className="shot-gallery">
-    <aside className="panel content-panel shot-library">
-      <div className="panel-title"><Images size={16}/><h2>历史</h2><span className="spacer"/>{images.length}</div>
+
+  const visibleRuns = useMemo(() => {
+    return taskFilter ? runs.filter(r => r.task_id === taskFilter) : runs
+  }, [runs, taskFilter])
+  const statsA = useMemo(() => groupStats(visibleRuns, 'A'), [visibleRuns])
+  const statsB = useMemo(() => groupStats(visibleRuns, 'B'), [visibleRuns])
+
+  return <div className="results-shell">
+    <div className="results-subnav">
+      <div className="segment sub-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={subView === 'shots'} className={subView === 'shots' ? 'on' : ''} onClick={() => setSubView('shots')}>
+          <Images size={14} />结算截图与 OCR ({images.length})
+        </button>
+        <button type="button" role="tab" aria-selected={subView === 'stats'} className={subView === 'stats' ? 'on' : ''} onClick={() => setSubView('stats')}>
+          <BarChart3 size={14} />打桩轮次与统计对比 ({runs.length})
+        </button>
+      </div>
+      <span className="spacer" />
+      {subView === 'stats' && (
+        <div className="row">
+          <select aria-label="按测试任务筛选" value={taskFilter} onChange={e => setTaskFilter(e.target.value)}>
+            <option value="">全部打桩轮次</option>
+            {tasks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.a.project.build.name}</option>)}
+          </select>
+          <Button icon={<Download size={14} />} disabled={!visibleRuns.length} onClick={() => guard(async () => {
+            const csvText = await call<string>('export_runs_csv', { taskId: taskFilter || null })
+            await download(`yysls-runs-${new Date().toISOString().slice(0, 10)}.csv`, csvText)
+          })}>导出 CSV 报表</Button>
+        </div>
+      )}
+    </div>
+
+    {subView === 'shots' ? (
+      <div className="shot-gallery">
+        <aside className="panel content-panel shot-library">
+          <div className="panel-title"><Images size={16} /><h2>截图历史</h2><span className="spacer" />{images.length}</div>
+          <div className="content">
+            {targetUI}
+            <div className="shot-actions">
+              <NumberField label="截图倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => setDelay(Math.round(n * 1000))} />
+              <Button primary icon={<Camera size={15} />} disabled={!hasTarget || active || importing} onClick={() => capture(delay)}>截取窗口</Button>
+              <Button icon={<Upload size={15} />} disabled={active || importing} onClick={addImage}>{importing ? '导入中…' : '导入图片'}</Button>
+            </div>
+          </div>
+          <div className="content list shot-list">
+            {images.map(image => {
+              const ocr = image.reading.ocr
+              const hasReading = ocr && (ocr.damage != null || ocr.dps != null)
+              const hasErr = Boolean(image.reading.error || (ocr && !hasReading))
+              return <div key={image.info.id} className={`lib-item ${image === item ? 'on' : ''}`}>
+                <button type="button" className="lib-select" onClick={() => select(image.info.id)}>
+                  <div className="shot-item-head">
+                    <b>{stamp(image.info.created_at)}</b>
+                    <span className={`shot-badge ${hasReading ? 'ok' : hasErr ? 'bad' : ''}`}>
+                      {hasReading ? '已读' : hasErr ? '待框选' : '未识'}
+                    </span>
+                  </div>
+                  <small>{image.info.source || '截图'}</small>
+                  {hasReading && <small className="shot-item-nums">{fmt(ocr?.damage)} · {fmt(ocr?.dps)}/s</small>}
+                </button>
+                <IconButton label={`删除截图 ${stamp(image.info.created_at)}`} onClick={() => setDeletingShot(image)}>
+                  <Trash2 size={13} />
+                </IconButton>
+              </div>
+            })}
+            {!images.length && <Empty>暂无截图</Empty>}
+          </div>
+        </aside>
+        <section className="panel content-panel">
+          {item ? <ScreenshotPreview key={item.info.id} item={item} guard={guard} refresh={refresh} active={active} />
+            : <div className="shot-empty"><Camera size={32} /><Empty>截取窗口或导入图片</Empty></div>}
+        </section>
+      </div>
+    ) : (
+      <div className="stats-view">
+        {(statsA || statsB) && (
+          <div className="stats-cards">
+            {statsA && <div className="panel content-panel stat-card">
+              <div className="panel-title"><h2>A 组统计</h2><span className="spacer" /><span className="mode-pill">有效 {statsA.n} 轮</span></div>
+              <div className="content stat-grid">
+                <div><span>平均秒伤</span><strong>{fmt(statsA.mean)}</strong></div>
+                <div><span>中位秒伤</span><strong>{fmt(statsA.median)}</strong></div>
+                <div><span>区间 (最小 / 最大)</span><code>{fmt(statsA.min)} — {fmt(statsA.max)}</code></div>
+              </div>
+            </div>}
+            {statsB && <div className="panel content-panel stat-card">
+              <div className="panel-title">
+                <h2>B 组统计</h2><span className="spacer" />
+                {statsA && <span className={`diff-pill ${statsB.mean >= statsA.mean ? 'up' : 'down'}`}>
+                  较 A {statsB.mean >= statsA.mean ? '+' : ''}{((statsB.mean - statsA.mean) / (statsA.mean || 1) * 100).toFixed(2)}%
+                </span>}
+                <span className="mode-pill">有效 {statsB.n} 轮</span>
+              </div>
+              <div className="content stat-grid">
+                <div><span>平均秒伤</span><strong>{fmt(statsB.mean)}</strong></div>
+                <div><span>中位秒伤</span><strong>{fmt(statsB.median)}</strong></div>
+                <div><span>区间 (最小 / 最大)</span><code>{fmt(statsB.min)} — {fmt(statsB.max)}</code></div>
+              </div>
+            </div>}
+          </div>
+        )}
+
+        <section className="panel content-panel">
+          <div className="panel-title"><BarChart3 size={16} /><h2>打桩历史与调度误差</h2><span className="spacer" /><span className="sub-count">{visibleRuns.length} 条记录</span></div>
+          <div className="content">
+            {!visibleRuns.length ? <Empty>暂无打桩执行记录，前往「打桩测试」运行一轮后自动记录。</Empty> : (
+              <div className="table-scroll runs-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>组别 / 轮次</th>
+                      <th>方案与装备</th>
+                      <th>总伤</th>
+                      <th>秒伤</th>
+                      <th>调度误差 (P50 / P95 / Max / Drift)</th>
+                      <th>状态</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleRuns.map((r, idx) => (
+                      <tr key={r.id ?? `${r.task_id}-${r.round}-${idx}`}>
+                        <td>{r.created_at ? stamp(r.created_at) : '—'}</td>
+                        <td><span className="mode-pill">{r.group ?? 'A'} · #{r.round + 1}</span></td>
+                        <td><b>{r.project_name ?? '—'}</b><br /><small className="muted">{r.build_name} · {r.gear_name}</small></td>
+                        <td>{fmt(r.settlement?.damage)}</td>
+                        <td><strong className="dps-cell">{fmt(r.settlement?.dps)}</strong></td>
+                        <td>{r.metrics ? `${r.metrics.p50_us} / ${r.metrics.p95_us} / ${r.metrics.max_us} / ${r.metrics.drift_us} µs` : '—'}</td>
+                        <td>
+                          <span className={`shot-badge ${!r.exclusion ? 'ok' : 'bad'}`}>
+                            {r.exclusion ? r.exclusion : '已纳入'}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="row">
+                            {r.id && <IconButton label="录入或修改结算" onClick={() => setEditingRun(r)}><Edit3 size={13} /></IconButton>}
+                            {r.settlement?.image_id && (
+                              <IconButton label="查看结算截图" onClick={() => { select(r.settlement!.image_id!); setSubView('shots') }}>
+                                <Camera size={13} />
+                              </IconButton>
+                            )}
+                            {r.id && <IconButton label="删除本轮记录" onClick={() => setDeletingRun(r)}><Trash2 size={13} /></IconButton>}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    )}
+
+    {deletingShot && <ConfirmDialog
+      title="删除截图"
+      message={`确定删除截图「${stamp(deletingShot.info.created_at)}」及其 OCR 识别数据吗？`}
+      onCancel={() => setDeletingShot(null)}
+      onConfirm={() => { deleteImage(deletingShot.info.id); setDeletingShot(null) }}
+    />}
+    {deletingRun && deletingRun.id && <ConfirmDialog
+      title="删除打桩轮次"
+      message={`确定删除「${deletingRun.project_name ?? '该轮'} (#${deletingRun.round + 1})」的测试记录吗？`}
+      onCancel={() => setDeletingRun(null)}
+      onConfirm={() => { deleteRun(deletingRun.id!); setDeletingRun(null) }}
+    />}
+    {editingRun && editingRun.id && (
+      <SettlementDialog
+        run={editingRun}
+        onCancel={() => setEditingRun(null)}
+        onSave={settlement => guard(async () => {
+          await call('update_run_settlement', { id: editingRun.id, settlement })
+          await refresh()
+          setEditingRun(null)
+        })}
+      />
+    )}
+  </div>
+}
+
+function SettlementDialog({ run, onCancel, onSave }: {
+  run: RunSummary; onCancel: () => void; onSave: (s: Settlement) => void
+}) {
+  const s = run.settlement
+  const [damage, setDamage] = useState(s?.damage ?? 0)
+  const [dps, setDps] = useState(s?.dps ?? 0)
+  const [durationSec, setDurationSec] = useState(toSeconds(s?.duration_us ?? run.elapsed_us ?? 4_000_000))
+  const [observation, setObservation] = useState(s?.observation ?? '')
+  const [exclusion, setExclusion] = useState(s?.exclusion ?? '')
+  const [timingNote, setTimingNote] = useState(s?.timing_note ?? '')
+  const [includeOutside, setIncludeOutside] = useState(s?.include_outside_tolerance ?? false)
+
+  return <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onCancel() }}>
+    <div className="dialog" role="dialog" aria-modal aria-label="修正结算读数">
+      <div className="panel-title"><h2>修正结算读数 · {run.group ?? 'A'} #{run.round + 1}</h2></div>
       <div className="content">
-        {targetUI}
-        <div className="shot-actions">
-          <NumberField label="截图倒计时" unit="s" min={0} max={60} value={delay / 1000} onValue={n => setDelay(Math.round(n * 1000))} />
-          <Button primary icon={<Camera size={15}/>} disabled={!hasTarget || active || importing} onClick={() => capture(delay)}>截取窗口</Button>
-          <Button icon={<Upload size={15}/>} disabled={active || importing} onClick={addImage}>{importing ? '导入中…' : '导入图片'}</Button>
+        <div className="form-grid">
+          <NumberField label="总伤害" min={0} step={1} value={damage} onValue={setDamage} />
+          <NumberField label="秒伤 (DPS)" min={0} step={1} value={dps} onValue={setDps} />
+        </div>
+        <NumberField label="结算统计时长" unit="s" min={0.001} value={durationSec} onValue={setDurationSec} />
+        <Field label="实机观察备注"><input value={observation} onChange={e => setObservation(e.target.value)} /></Field>
+        <Field label="手动排除原因（留空则纳入统计）"><input value={exclusion} onChange={e => setExclusion(e.target.value)} /></Field>
+        <label className="check">
+          <input type="checkbox" checked={includeOutside} onChange={e => setIncludeOutside(e.target.checked)} />
+          超出时长容差仍复核纳入
+        </label>
+        {includeOutside && <Field label="复核纳入说明"><input value={timingNote} onChange={e => setTimingNote(e.target.value)} /></Field>}
+        <div className="row end">
+          <Button onClick={onCancel}>取消</Button>
+          <Button primary onClick={() => onSave({
+            damage, dps, duration_us: fromSeconds(durationSec),
+            image_id: s?.image_id ?? null, ocr: s?.ocr ?? null,
+            observation, exclusion, timing_note: timingNote, include_outside_tolerance: includeOutside,
+          })}>保存结算</Button>
         </div>
       </div>
-      <div className="content list shot-list">
-        {images.map(image => {
-          const ocr = image.reading.ocr
-          const hasReading = ocr && (ocr.damage != null || ocr.dps != null)
-          const hasErr = Boolean(image.reading.error || (ocr && !hasReading))
-          return <button type="button" key={image.info.id} className={image === item ? 'on' : ''}
-            onClick={() => select(image.info.id)}>
-            <div className="shot-item-head">
-              <b>{stamp(image.info.created_at)}</b>
-              <span className={`shot-badge ${hasReading ? 'ok' : hasErr ? 'bad' : ''}`}>
-                {hasReading ? '已读' : hasErr ? '待框选' : '未识'}
-              </span>
-            </div>
-            <small>{image.info.source || '截图'}</small>
-            {hasReading && <small className="shot-item-nums">{fmt(ocr?.damage)} · {fmt(ocr?.dps)}/s</small>}
-          </button>
-        })}
-        {!images.length && <Empty>暂无截图</Empty>}
-      </div>
-    </aside>
-    <section className="panel content-panel">
-      {item ? <ScreenshotPreview key={item.info.id} item={item} guard={guard} refresh={refresh} active={active} />
-        : <div className="shot-empty"><Camera size={32} /><Empty>截取窗口或导入图片</Empty></div>}
-    </section>
+    </div>
   </div>
 }
 
@@ -116,9 +325,11 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
     if (!start.current) return
     const p = point(e)
     const { x, y } = start.current
-    const area = { x: Math.min(x,p.x), y: Math.min(y,p.y), width: Math.abs(x-p.x), height: Math.abs(y-p.y),
-      dpi: info.dpi || 96, scale: 2, language: region?.language ?? '' }
-    if (!finished) { setDrag(area);return }
+    const area = {
+      x: Math.min(x, p.x), y: Math.min(y, p.y), width: Math.abs(x - p.x), height: Math.abs(y - p.y),
+      dpi: info.dpi || 96, scale: 2, language: region?.language ?? '',
+    }
+    if (!finished) { setDrag(area); return }
     start.current = null
     setDrag(null)
     if (area.width < 12 || area.height < 12) return
@@ -127,11 +338,11 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
     recognize(area)
   }
   return <>
-    <div className="panel-title shot-toolbar"><Camera size={16}/><h2>{info.source || '截图'}</h2><span className="spacer"/>
+    <div className="panel-title shot-toolbar"><Camera size={16} /><h2>{info.source || '截图'}</h2><span className="spacer" />
       <span>{width} × {height} · {fmt(bytes / (1024 * 1024))} MB</span>
-      <Button icon={<Crop size={14}/>} aria-pressed={selecting} disabled={!image || loading || active}
+      <Button icon={<Crop size={14} />} aria-pressed={selecting} disabled={!image || loading || active}
         onClick={() => setSelecting(!selecting)}>框选识别</Button>
-      <Button icon={<ScanLine size={14}/>} disabled={loading || active} onClick={() => recognize(null)}>
+      <Button icon={<ScanLine size={14} />} disabled={loading || active} onClick={() => recognize(null)}>
         {loading ? '识别中…' : '整图识别'}
       </Button>
     </div>
@@ -142,7 +353,7 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
             {(ocr?.damage != null || ocr?.dps != null) && <button type="button" className="copy-pill" onClick={() => {
               const text = `总伤 ${fmt(ocr?.damage)} · 秒伤 ${fmt(ocr?.dps)}`
               void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {})
-            }}>{copied ? <><Check size={12}/>已复制</> : <><Copy size={12}/>复制</>}</button>}
+            }}>{copied ? <><Check size={12} />已复制</> : <><Copy size={12} />复制</>}</button>}
           </div>
           <strong>{fmt(ocr?.damage)}</strong>
         </div>
@@ -150,7 +361,7 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
       </div>
       {(reading.error || (ocr && ocr.damage == null && ocr.dps == null)) && <div className="shot-error-bar" role="status">
         <span className="inline-error">{reading.error ?? '未识别到总伤和秒伤'}</span>
-        {image && !selecting && <Button icon={<Crop size={13}/>} disabled={loading || active} onClick={() => setSelecting(true)}>框选数字区重试</Button>}
+        {image && !selecting && <Button icon={<Crop size={13} />} disabled={loading || active} onClick={() => setSelecting(true)}>框选数字区重试</Button>}
       </div>}
       {selecting && <div className="shot-crop-guide" role="status">
         <span>框选模式：在下方截图上拖动覆盖「总伤 / 秒伤」区域 · 按 <kbd>Esc</kbd> 退出</span>
@@ -162,10 +373,12 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
           start.current = point(e)
           e.currentTarget.setPointerCapture(e.pointerId)
         }} onPointerMove={e => move(e)} onPointerUp={e => move(e, true)}
-        onPointerCancel={() => { start.current = null;setDrag(null) }}>
+        onPointerCancel={() => { start.current = null; setDrag(null) }}>
         <img src={image.url} alt="结算截图原图" draggable={false} />
-        {box && <div className="region" style={{ left:100*box.x/width+'%',top:100*box.y/height+'%',
-          width:100*box.width/width+'%',height:100*box.height/height+'%' }} />}
+        {box && <div className="region" style={{
+          left: 100 * box.x / width + '%', top: 100 * box.y / height + '%',
+          width: 100 * box.width / width + '%', height: 100 * box.height / height + '%',
+        }} />}
       </div>}
       {ocr?.text && <details><summary>识别原文</summary><pre>{ocr.text}</pre></details>}
     </div>

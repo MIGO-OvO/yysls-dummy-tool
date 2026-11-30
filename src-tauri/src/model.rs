@@ -136,6 +136,10 @@ pub struct Step {
     pub recorded_chord: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub literal_input: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub direction: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir_lead_us: Option<i64>,
 }
 impl Step {
     pub fn new(kind: Kind, label: impl Into<String>, start_us: i64, duration_us: i64) -> Self {
@@ -157,6 +161,8 @@ impl Step {
             weapon: None,
             recorded_chord: vec![],
             literal_input: false,
+            direction: vec![],
+            dir_lead_us: None,
         }
     }
 
@@ -219,6 +225,26 @@ pub struct Project {
 }
 pub fn wheel(c: &str) -> bool {
     matches!(c, "WheelUp" | "WheelDown" | "WheelLeft" | "WheelRight")
+}
+pub fn valid_direction(dir: &[String]) -> bool {
+    if dir.len() > 2 {
+        return false;
+    }
+    let unique: HashSet<_> = dir.iter().collect();
+    if unique.len() != dir.len() {
+        return false;
+    }
+    if dir.iter().any(|d| {
+        !matches!(
+            d.as_str(),
+            "move_forward" | "move_back" | "move_left" | "move_right"
+        )
+    }) {
+        return false;
+    }
+    !(unique.contains(&"move_forward".to_string()) && unique.contains(&"move_back".to_string()))
+        && !(unique.contains(&"move_left".to_string())
+            && unique.contains(&"move_right".to_string()))
 }
 pub fn vk(c: &str) -> Option<u16> {
     c.strip_prefix('K')?
@@ -295,6 +321,22 @@ pub fn validate_editable(p: &Project) -> Result<()> {
         {
             return Err("主轴连线与节点顺序不一致".into());
         }
+        validate_step_direction(node)?;
+    }
+    Ok(())
+}
+fn validate_step_direction(node: &Step) -> Result<()> {
+    if !valid_direction(&node.direction) {
+        return Err(format!("节点「{}」的同时方向设置无效", node.label));
+    }
+    if node.dir_lead_us.is_some_and(|v| !(0..=200_000).contains(&v)) {
+        return Err(format!(
+            "节点「{}」的方向预按提前量须在 0–200 毫秒内",
+            node.label
+        ));
+    }
+    for child in &node.body {
+        validate_step_direction(child)?;
     }
     Ok(())
 }
@@ -365,6 +407,8 @@ fn expand(
                 .is_some_and(|keys| keys.len() > 1)
     });
     let mut key_events: HashMap<String, BTreeMap<_, Op>> = HashMap::new();
+    let mut dir_requests: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
+    let defaults = &keymap_presets()[0].bindings;
     for (i, n) in nodes.iter().enumerate() {
         if !ids.insert(n.id.clone())
             || n.id.is_empty()
@@ -384,6 +428,15 @@ fn expand(
         if n.weapon.is_some_and(|slot| slot > 1) {
             return Err(format!("节点「{}」的武学槽位无效", n.label));
         }
+        if !valid_direction(&n.direction) {
+            return Err(format!("节点「{}」的同时方向设置无效", n.label));
+        }
+        if n.dir_lead_us.is_some_and(|v| !(0..=200_000).contains(&v)) {
+            return Err(format!(
+                "节点「{}」的方向预按提前量须在 0–200 毫秒内",
+                n.label
+            ));
+        }
         previous = n.start_us;
         let t = base + n.start_us;
         let before = out.len();
@@ -393,6 +446,28 @@ fn expand(
                 .and_then(|events| events.range(..=(at, order, usize::MAX)).next_back())
                 .is_some_and(|(_, op)| *op == Op::Down)
         };
+        if !n.direction.is_empty()
+            && (n.kind == Kind::Action || (n.kind == Kind::Combo && !n.literal_input))
+        {
+            let lead = n.dir_lead_us.unwrap_or(20_000).clamp(0, 200_000);
+            let dir_down = (t - lead).max(base);
+            let dir_up = t + n.duration_us;
+            for dir_action in &n.direction {
+                let Some(keys) = map
+                    .bindings
+                    .get(dir_action)
+                    .or_else(|| defaults.get(dir_action))
+                else {
+                    continue;
+                };
+                for code in keys.iter().filter(|k| !wheel(k)) {
+                    dir_requests
+                        .entry(code.clone())
+                        .or_default()
+                        .push((dir_down, dir_up));
+                }
+            }
+        }
         match n.kind {
             Kind::Start | Kind::End => {
                 if nested
@@ -499,7 +574,105 @@ fn expand(
         }
         max_end = max_end.max(n.start_us + n.duration_us);
     }
+    if !dir_requests.is_empty() {
+        merge_direction_holds(out, dir_requests);
+    }
     Ok(max_end)
+}
+
+fn merge_direction_holds(out: &mut Vec<Atom>, dir_requests: HashMap<String, Vec<(i64, i64)>>) {
+    let mut prepend: Vec<Atom> = vec![];
+    let mut append: Vec<Atom> = vec![];
+    let mut remove_codes: HashSet<String> = HashSet::new();
+    let mut extra_pairs: Vec<(String, i64, i64, u64, u64)> = vec![];
+
+    for (code, mut dirs) in dir_requests {
+        dirs.sort_unstable();
+        let mut merged_dirs: Vec<(i64, i64)> = vec![];
+        for (s, e) in dirs {
+            if let Some(last) = merged_dirs.last_mut().filter(|last| s <= last.1) {
+                last.1 = last.1.max(e);
+            } else {
+                merged_dirs.push((s, e));
+            }
+        }
+        let mut existing: Vec<(usize, &Atom)> = out
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.code == code && matches!(a.op, Op::Down | Op::Up))
+            .collect();
+        existing.sort_by_key(|(idx, a)| (a.at_us, a.order, *idx));
+
+        let mut explicit_ok = existing.len() % 2 == 0;
+        let mut explicit_pairs: Vec<(i64, i64, u64, u64)> = vec![];
+        if explicit_ok {
+            for pair in existing.chunks_exact(2) {
+                let ((_, down), (_, up)) = (pair[0], pair[1]);
+                if down.op != Op::Down || up.op != Op::Up {
+                    explicit_ok = false;
+                    break;
+                }
+                if let Some(&(_, prev_up, _, prev_up_ord)) = explicit_pairs.last() {
+                    if prev_up > down.at_us || (prev_up == down.at_us && prev_up_ord > down.order) {
+                        explicit_ok = false;
+                        break;
+                    }
+                }
+                explicit_pairs.push((down.at_us, up.at_us, down.order, up.order));
+            }
+        }
+
+        if !explicit_ok {
+            for (s, e) in merged_dirs {
+                prepend.push(Atom::key(s, 0, Op::Down, &code));
+                append.push(Atom::key(e, 0, Op::Up, &code));
+            }
+            continue;
+        }
+
+        remove_codes.insert(code.clone());
+        // (start, end, down_order, up_order, is_dir)
+        let mut combined: Vec<(i64, i64, u64, u64, bool)> = explicit_pairs
+            .into_iter()
+            .map(|(s, e, d_ord, u_ord)| (s, e, d_ord, u_ord, false))
+            .chain(merged_dirs.into_iter().map(|(s, e)| (s, e, 0, 0, true)))
+            .collect();
+        combined.sort_by_key(|item| (item.0, !item.4, item.1));
+
+        let mut resolved: Vec<(i64, i64, u64, u64, bool)> = vec![];
+        for curr in combined {
+            if let Some(prev) = resolved
+                .last_mut()
+                .filter(|prev| curr.0 <= prev.1 && (prev.4 || curr.4))
+            {
+                if curr.1 > prev.1 {
+                    prev.1 = curr.1;
+                    prev.3 = curr.3;
+                } else if curr.1 == prev.1 && curr.4 {
+                    prev.3 = prev.3.max(curr.3);
+                }
+                prev.4 = prev.4 || curr.4;
+            } else {
+                resolved.push(curr);
+            }
+        }
+        for (s, e, d_ord, u_ord, _) in resolved {
+            extra_pairs.push((code.clone(), s, e, d_ord, u_ord));
+        }
+    }
+
+    if !remove_codes.is_empty() {
+        out.retain(|a| !(remove_codes.contains(&a.code) && matches!(a.op, Op::Down | Op::Up)));
+    }
+    for (code, s, e, d_ord, u_ord) in extra_pairs {
+        prepend.push(Atom::key(s, d_ord, Op::Down, &code));
+        append.push(Atom::key(e, u_ord, Op::Up, &code));
+    }
+    if !prepend.is_empty() {
+        prepend.append(out);
+        *out = prepend;
+    }
+    out.extend(append);
 }
 
 fn unused_recorded_prefixes(nodes: &[Step], map: &Keymap) -> HashSet<usize> {

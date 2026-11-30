@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T17:20:00+08:00",
+  "title": "Design System: 砺衡 · 燕云打桩工作台",
+  "extensions": {
+    "colorMeta": {
+      "obsidian-cta": {
+        "role": "primary",
+        "displayName": "Obsidian CTA",
+        "canonical": "#111418",
+        "tonalRamp": ["#07090B", "#111418", "#232933", "#3B4352", "#5A6577", "#8B95A6", "#CBD3DF", "#EEF2F7"]
+      },
+      "cerulean-azure": {
+        "role": "primary",
+        "displayName": "Cerulean Azure",
+        "canonical": "#2F95E6",
+        "tonalRamp": ["#0B2D4E", "#124A7E", "#166AB8", "#1E7AD0", "#2F95E6", "#64B3F0", "#B5DCFB", "#ECF6FE"]
+      },
+      "botanical-matcha": {
+        "role": "secondary",
+        "displayName": "Botanical Matcha",
+        "canonical": "#8AA62C",
+        "tonalRamp": ["#1D2905", "#324408", "#4A630D", "#68851B", "#8AA62C", "#ADC854", "#C7DC8B", "#F1F7E1"]
+      },
+      "cobalt-iris": {
+        "role": "tertiary",
+        "displayName": "Cobalt Iris",
+        "canonical": "#585CE5",
+        "tonalRamp": ["#191B59", "#2D308E", "#4547C2", "#585CE5", "#7B7FF0", "#A3A6F6", "#C5C7FA", "#F0F1FE"]
+      },
+      "crisp-coral": {
+        "role": "tertiary",
+        "displayName": "Crisp Coral",
+        "canonical": "#E0464E",
+        "tonalRamp": ["#4D0D13", "#841822", "#C22733", "#E0464E", "#EC7278", "#F49EA3", "#F8B7BC", "#FFF1F2"]
+      },
+      "glacial-mist": {
+        "role": "neutral",
+        "displayName": "Glacial Mist",
+        "canonical": "#F2F6FA",
+        "tonalRamp": ["#10141A", "#2C3442", "#424D5F", "#566478", "#9AA7B9", "#C9D6E4", "#E2EAF2", "#F2F6FA"]
+      },
+      "pure-surface": {
+        "role": "neutral",
+        "displayName": "Pure Surface",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#10141A", "#333C4A", "#5C687B", "#8C98AA", "#C4CFDD", "#E2EAF2", "#F6F9FC", "#FFFFFF"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display KPI", "purpose": "Primary damage and DPS metrics on result cards (1.75rem / 28px)." },
+      "headline": { "displayName": "Stat Headline", "purpose": "Group average and median DPS figures (1.5rem / 24px)." },
+      "title": { "displayName": "Panel Title", "purpose": "Bento card headers and brand title (1rem / 16px)." },
+      "body": { "displayName": "UI Body", "purpose": "Workbench rows, inputs, controls, and copy (0.875rem / 14px)." },
+      "label": { "displayName": "Control Label", "purpose": "Pill buttons, field labels, and compact controls (0.8125rem / 13px)." },
+      "caption": { "displayName": "Caption", "purpose": "Rail labels, timestamps, badges, and micro-metadata (0.75rem / 12px)." },
+      "mono": { "displayName": "Tabular Mono", "purpose": "Cascadia Mono / Consolas tabular numerals for timestamps, durations, gaps, hotkeys, and microsecond metrics." }
+    },
+    "shadows": [
+      { "name": "card-ambient", "value": "0 2px 12px rgba(16, 24, 40, 0.045), 0 1px 2px rgba(16, 24, 40, 0.03)", "purpose": "Standard resting Bento cards, telemetry strip, and project bar." },
+      { "name": "float-high", "value": "0 12px 32px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.08)", "purpose": "Floating obsidian batch-edit bar and toast notifications." },
+      { "name": "popover-elevated", "value": "0 14px 36px rgba(16, 24, 40, 0.16), 0 2px 8px rgba(16, 24, 40, 0.06)", "purpose": "8-way direction popover and confirmation dialogs." }
+    ],
+    "motion": [
+      { "name": "control-transition", "value": "150ms ease", "purpose": "Button, input, chip, and rail hover/focus state transitions." },
+      { "name": "pulse-lamp", "value": "0.8s–1s ease-in-out infinite", "purpose": "Live status lamp breathing during recording, playback, and countdown." }
+    ],
+    "breakpoints": [
+      { "name": "compact-desktop", "value": "1240px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Pill Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast obsidian pill CTA for primary save, record, and apply actions.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">保存方案</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 14px; border-radius: 999px; border: 1px solid #111418; background: #111418; color: #FFFFFF; font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.01em; cursor: pointer; box-shadow: 0 2px 8px rgba(17, 20, 24, 0.16); transition: background-color 150ms ease, border-color 150ms ease; } .ds-btn-primary:hover { background: #232933; border-color: #232933; } .ds-btn-primary:focus-visible { outline: 2px solid #2F95E6; outline-offset: 2px; }"
+    },
+    {
+      "name": "Accent Pill Button",
+      "kind": "button",
+      "refersTo": "button-accent",
+      "description": "Soft cerulean azure pill for secondary highlighted actions.",
+      "html": "<button class=\"ds-btn-accent\" type=\"button\">应用到所选间隔</button>",
+      "css": ".ds-btn-accent { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 13px; border-radius: 999px; border: 1px solid #B5DCFB; background: #ECF6FE; color: #166AB8; font-size: 0.8125rem; font-weight: 600; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-btn-accent:hover { background: #DCEFFD; border-color: #2F95E6; } .ds-btn-accent:focus-visible { outline: 2px solid #2F95E6; outline-offset: 2px; }"
+    },
+    {
+      "name": "Bento Card",
+      "kind": "card",
+      "refersTo": "card-bento",
+      "description": "Pure white rounded Bento container resting on the glacial mist canvas.",
+      "html": "<section class=\"ds-bento-card\"><header class=\"ds-bento-head\">序列排轴表</header><div class=\"ds-bento-body\">单列时间脊线与等宽时刻展示</div></section>",
+      "css": ".ds-bento-card { background: #FFFFFF; border: 1px solid #E2EAF2; border-radius: 16px; box-shadow: 0 2px 12px rgba(16, 24, 40, 0.045), 0 1px 2px rgba(16, 24, 40, 0.03); overflow: hidden; color: #10141A; } .ds-bento-head { padding: 9px 14px; font-size: 1rem; font-weight: 700; border-bottom: 1px solid #EEF3F8; } .ds-bento-body { padding: 14px; font-size: 0.875rem; color: #424D5F; }"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Clean white field with subtle hairline border and cerulean focus ring.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"筛选技能或键位\" />",
+      "css": ".ds-input { width: 100%; border: 1px solid #E2EAF2; background: #FFFFFF; color: #10141A; padding: 6px 12px; border-radius: 999px; font-size: 0.8125rem; transition: border-color 150ms ease, box-shadow 150ms ease; } .ds-input::placeholder { color: #5E6D82; } .ds-input:focus { border-color: #2F95E6; box-shadow: 0 0 0 3px rgba(47, 149, 230, 0.14); outline: none; }"
+    },
+    {
+      "name": "Side Rail Active Item",
+      "kind": "nav",
+      "refersTo": "rail-item-active",
+      "description": "Signature botanical matcha circular active icon badge on the white navigation rail.",
+      "html": "<button class=\"ds-rail-btn\" type=\"button\" aria-current=\"page\"><span class=\"ds-rail-circle\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"10\" y1=\"6\" x2=\"21\" y2=\"6\"/><line x1=\"10\" y1=\"12\" x2=\"21\" y2=\"12\"/><line x1=\"10\" y1=\"18\" x2=\"21\" y2=\"18\"/><path d=\"M4 6h1v4\"/><path d=\"M4 10h2\"/></svg></span><span>序列排轴</span></button>",
+      "css": ".ds-rail-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 5px; border: 0; background: transparent; color: #10141A; font-size: 0.75rem; font-weight: 600; cursor: pointer; } .ds-rail-circle { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: #8AA62C; color: #FFFFFF; box-shadow: 0 6px 14px rgba(138, 166, 44, 0.34); transition: transform 140ms ease; } .ds-rail-btn:hover .ds-rail-circle { transform: translateY(-1px); } .ds-rail-btn:focus-visible { outline: 2px solid #2F95E6; outline-offset: 2px; border-radius: 12px; }"
+    },
+    {
+      "name": "Direction Chip",
+      "kind": "chip",
+      "description": "Botanical matcha pill displaying simultaneous 8-way directional input on a step row.",
+      "html": "<button class=\"ds-dir-chip\" type=\"button\">↖ W+A</button>",
+      "css": ".ds-dir-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid #C7DC8B; background: #F1F7E1; color: #4A630D; font-size: 0.75rem; font-weight: 600; cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; } .ds-dir-chip:hover { border-color: #8AA62C; } .ds-dir-chip:focus-visible { outline: 2px solid #2F95E6; outline-offset: 2px; }"
+    },
+    {
+      "name": "Playing Telemetry Hero Bar",
+      "kind": "custom",
+      "refersTo": "telemetry-playing",
+      "description": "Cerulean azure gradient hero strip signaling active macro execution with live progress.",
+      "html": "<div class=\"ds-telemetry-playing\"><span class=\"ds-lamp\"></span><strong>正在打桩 · 焚此心</strong><span class=\"ds-detail\">步骤 5/6 · 1.700 s</span></div>",
+      "css": ".ds-telemetry-playing { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 16px; background: linear-gradient(135deg, #43A4EF 0%, #2482D6 100%); color: #FFFFFF; box-shadow: 0 6px 20px rgba(36, 130, 214, 0.24); font-size: 0.875rem; font-weight: 600; letter-spacing: 0.01em; } .ds-lamp { width: 9px; height: 9px; border-radius: 999px; background: #CEE05B; box-shadow: 0 0 0 3px rgba(206, 224, 91, 0.35); } .ds-detail { color: rgba(255, 255, 255, 0.92); font-family: \"Cascadia Mono\", \"Consolas\", \"Segoe UI Mono\", monospace; font-size: 0.8125rem; letter-spacing: 0.015em; font-variant-numeric: tabular-nums; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Glacial Bento Precision Bench",
+    "overview": "砺衡桌面工作台采用明亮通透的瑞士编辑式 Bento 轻盈架构，专为高频切换游戏窗口与桌面排轴的玩家打造。冷雾白画布承托纯白圆角 Bento 卡片、极细纯白左侧图标导航栏与高反差曜石黑胶囊主操作，将复杂的微秒级排轴表、连点折叠精修与多轮秒伤对比收敛为一目了然的冷静仪表台。\n\n本视觉体系彻底摒弃传统工具常见的暗藏青底色与琥珀黄高光，转而以曜石黑锚定操作重心、晴空蓝表达选中与实时执行状态、植萃抹茶绿承担导航激活与正向就绪反馈、钴紫承载非阻断提示、珊瑚红严格保留给录制与危险操作。",
+    "keyCharacteristics": [
+      "冷雾白画布与纯白 Bento 浮卡形成低噪、高扫描效率的明亮操作场。",
+      "曜石黑胶囊按钮与底部浮动批改条建立果断的视觉锚点。",
+      "晴空蓝、植萃抹茶绿、钴紫、珊瑚红各司其职，完全杜绝琥珀黄与暗藏青。",
+      "所有时间、秒伤与调度误差强制等宽对齐（tabular-nums），数字层级清晰。"
+    ],
+    "rules": [
+      {
+        "name": "The Zero-Amber-Zero-Navy Rule",
+        "body": "全站禁止出现暗藏青背景与琥珀黄/金黄色点缀；任何警示或连点提示均改由钴紫或珊瑚红表达。",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink-First Contrast Rule",
+        "body": "彩色文字在浅色表面一律使用深调文本色令牌（如 `#166AB8`、`#4A630D`、`#4547C2`、`#C22733`），不直接将高明度填充色用于小号文字。",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Numerals Rule",
+        "body": "所有时间轴刻度、触发时刻、按住时长、间隔胶囊与伤害数字必须开启 `tabular-nums`，保证列对齐与实时跳变不抖动。",
+        "section": "typography"
+      },
+      {
+        "name": "The Soft-Diffusion Rule",
+        "body": "所有阴影必须具备垂直偏移与柔和模糊半径，禁止零模糊硬阴影或发光彩色外晕。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do 在纯白 Bento 卡片上用曜石黑胶囊承接核心主按钮，用冷雾白画布拉开卡片层次。",
+      "Do 严格遵守语义分工：晴空蓝负责选中与打桩执行、抹茶绿负责导航激活与就绪/方向、钴紫负责倒计时与连点折叠、珊瑚红负责录制与危险操作。",
+      "Do 对所有时间、秒伤与微秒误差使用等宽数字（`tabular-nums`），并确保正文与次级文案对比度 ≥ 4.5:1。",
+      "Do 让图标按钮保持 `padding: 0` 与居中 SVG，避免被通用按钮内边距挤压变形。"
+    ],
+    "donts": [
+      "Don't 使用暗藏青背景或任何琥珀黄 / 金黄色高亮。",
+      "Don't 在圆角卡片一侧加粗竖条边框，或在面板内多层嵌套带重边框的子卡片。",
+      "Don't 将低对比浅灰文字直接放在彩色或晴空蓝英雄背景上。",
+      "Don't 在常规浅色界面使用硬偏移零模糊阴影或装饰性渐变文字。"
+    ]
+  }
+}

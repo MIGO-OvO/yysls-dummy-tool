@@ -193,3 +193,62 @@ pub fn environment(target: &Target) -> Result<serde_json::Value> {
 pub fn module() -> HINSTANCE {
     unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null_mut()) }
 }
+pub fn configure_hud(hwnd: isize, visible: bool, anchor: &str, target: Option<&Target>) {
+    unsafe {
+        let hwnd = hwnd as HWND;
+        if hwnd.is_null() {
+            return;
+        }
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let desired = ex
+            | (WS_EX_LAYERED
+                | WS_EX_TRANSPARENT
+                | WS_EX_TOPMOST
+                | WS_EX_NOACTIVATE
+                | WS_EX_TOOLWINDOW) as isize;
+        if ex != desired {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
+        }
+        SetLayeredWindowAttributes(hwnd, 0, 236, LWA_ALPHA);
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+
+        let target_rect = target.and_then(|t| t.rect().ok());
+        let win_dpi = GetDpiForWindow(hwnd);
+        let dpi = target_rect
+            .map(|(_, _, _, _, d)| d)
+            .filter(|&d| d > 0)
+            .unwrap_or(if win_dpi > 0 { win_dpi } else { 96 });
+        let scale = |logical: i32| ((logical as i64 * dpi as i64 + 48) / 96) as i32;
+        let hud_w = scale(400);
+        let hud_h = scale(56);
+        let margin = scale(18);
+        let (ax, ay, aw, ah) = if let Some((x, y, w, h, _)) = target_rect {
+            (x, y, w, h)
+        } else {
+            let mut work: RECT = zeroed();
+            if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut _ as _, 0) != 0 {
+                (
+                    work.left,
+                    work.top,
+                    work.right - work.left,
+                    work.bottom - work.top,
+                )
+            } else {
+                (0, 0, 1920, 1080)
+            }
+        };
+        let (x, y) = match anchor {
+            "top-left" => (ax + margin, ay + margin),
+            "top-center" => (ax + (aw - hud_w) / 2, ay + margin),
+            "bottom-right" => (ax + aw - hud_w - margin, ay + ah - hud_h - margin),
+            _ => (ax + aw - hud_w - margin, ay + margin),
+        };
+        let flags = SWP_NOACTIVATE
+            | if visible {
+                SWP_SHOWWINDOW
+            } else {
+                SWP_HIDEWINDOW
+            };
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, hud_w, hud_h, flags);
+    }
+}

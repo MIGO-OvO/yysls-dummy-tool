@@ -708,3 +708,178 @@ fn benchmark_120_seconds() {
     assert!(backend.held.is_empty());
     assert!(report.metrics.p95_us <= 10_000);
 }
+
+#[test]
+fn simultaneous_eight_way_direction_prepress_and_coalescing() {
+    let mut p = presets().remove(0);
+    let mut s1 = Step::new(Kind::Action, "飞鸿踏雪", 15_000, 60_000);
+    s1.action = "special".into();
+    s1.direction = vec!["move_forward".into(), "move_left".into()];
+    s1.dir_lead_us = Some(20_000); // 15_000 - 20_000 clamps to 0
+
+    let mut s2 = Step::new(Kind::Action, "白刃杀将", 90_000, 65_000);
+    s2.action = "skill".into();
+    s2.direction = vec!["move_forward".into()];
+    s2.dir_lead_us = Some(25_000); // 90_000 - 25_000 = 65_000 <= 75_000, coalesces W!
+
+    let mut nodes = vec![
+        Step::new(Kind::Start, "开始", 0, 0),
+        s1,
+        s2,
+        Step::new(Kind::End, "结束", 200_000, 0),
+    ];
+    link(&mut nodes);
+    p.rotation.nodes = nodes;
+    let plan = compile(&p).unwrap();
+
+    // K87 (W) should be pressed once at 0 and released once at 155_000
+    let w_events: Vec<_> = plan
+        .events
+        .iter()
+        .filter(|a| a.code == "K87")
+        .map(|a| (a.at_us, a.op))
+        .collect();
+    assert_eq!(w_events, [(0, Op::Down), (155_000, Op::Up)]);
+
+    // K65 (A) should be pressed at 0 and released at 75_000
+    let a_events: Vec<_> = plan
+        .events
+        .iter()
+        .filter(|a| a.code == "K65")
+        .map(|a| (a.at_us, a.op))
+        .collect();
+    assert_eq!(a_events, [(0, Op::Down), (75_000, Op::Up)]);
+
+    // Opposite directions must fail validation
+    p.rotation.nodes[1].direction = vec!["move_forward".into(), "move_back".into()];
+    assert!(compile(&p).is_err());
+}
+
+#[test]
+fn recording_analysis_supports_movement_modes_charge_and_mash_collapse() {
+    use yysls_dummy_tool::recording::{
+        analyze_recording, convert_with_ops, mark_raw, MashKeep, MovementMode,
+        RecordingAnalyzeOptions,
+    };
+    let mut session: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    session.project.keymap = keymap_presets()[0].clone();
+    session.duration_us = 2_000_000;
+
+    // W+A held across special (~ = K192); then 3 rapid mash taps of skill (Q = K81); then 2 light taps (M1); then long heavy (R = K82 >= 200ms -> charge)
+    let raw_atoms = vec![
+        Atom::key(100_000, 1, Op::Down, "K87"),
+        Atom::key(110_000, 2, Op::Down, "K65"),
+        Atom::key(140_000, 3, Op::Down, "K192"),
+        Atom::key(200_000, 4, Op::Up, "K192"),
+        Atom::key(220_000, 5, Op::Up, "K65"),
+        Atom::key(225_000, 6, Op::Up, "K87"),
+        // 3 rapid Q taps with gaps < 220ms
+        Atom::key(400_000, 7, Op::Down, "K81"),
+        Atom::key(430_000, 8, Op::Up, "K81"),
+        Atom::key(500_000, 9, Op::Down, "K81"),
+        Atom::key(530_000, 10, Op::Up, "K81"),
+        Atom::key(620_000, 11, Op::Down, "K81"),
+        Atom::key(650_000, 12, Op::Up, "K81"),
+        // 2 rapid light taps (not collapsed when merge_light = false)
+        Atom::key(900_000, 13, Op::Down, "M1"),
+        Atom::key(930_000, 14, Op::Up, "M1"),
+        Atom::key(980_000, 15, Op::Down, "M1"),
+        Atom::key(1_010_000, 16, Op::Up, "M1"),
+        // Heavy hold >= 200ms -> upgraded to charge
+        Atom::key(1_200_000, 17, Op::Down, "K82"),
+        Atom::key(1_600_000, 18, Op::Up, "K82"),
+    ];
+    (session.raw, session.truncated) = mark_raw(raw_atoms);
+
+    // 1. Attach mode: W+A attaches to special; Qx3 collapses to Last tap (620ms); M1x2 stays separate; R upgrades to charge
+    let attach_opts = RecordingAnalyzeOptions {
+        movement_mode: MovementMode::Attach,
+        ..Default::default()
+    };
+    let ops = analyze_recording(&session, &attach_opts);
+    assert_eq!(ops.len(), 5);
+    assert_eq!(ops[0].action, "special");
+    assert_eq!(ops[0].direction, vec!["move_forward", "move_left"]);
+    assert_eq!(ops[1].action, "skill");
+    assert_eq!(ops[1].mash_burst.len(), 3);
+    assert_eq!(ops[1].selected_tap, 2);
+    assert_eq!(ops[1].start_us, 620_000);
+    assert_eq!(ops[2].action, "light");
+    assert_eq!(ops[3].action, "light");
+    assert_eq!(ops[4].action, "charge");
+
+    // 2. First-tap keep mode + merge_light
+    let first_opts = RecordingAnalyzeOptions {
+        mash_keep: MashKeep::First,
+        merge_light: true,
+        movement_mode: MovementMode::Off,
+        ..Default::default()
+    };
+    let first_ops = analyze_recording(&session, &first_opts);
+    assert_eq!(first_ops.len(), 4);
+    assert!(first_ops[0].direction.is_empty());
+    assert_eq!(first_ops[1].selected_tap, 0);
+    assert_eq!(first_ops[1].start_us, 400_000);
+    assert_eq!(first_ops[2].mash_burst.len(), 2);
+
+    // 3. Full mode produces independent movement ops
+    let full_opts = RecordingAnalyzeOptions {
+        movement_mode: MovementMode::Full,
+        ..Default::default()
+    };
+    let full_ops = analyze_recording(&session, &full_opts);
+    assert!(full_ops.iter().any(|o| o.action == "move_forward"));
+    assert!(full_ops.iter().any(|o| o.action == "move_left"));
+
+    // 4. Non-destructive editing & convert_with_ops
+    let mut edited = ops.clone();
+    edited[2].enabled = false; // remove one light tap
+    edited[1].direction = vec!["move_forward".into(), "move_right".into()];
+    let converted = convert_with_ops(&session, &edited, 0, session.duration_us).unwrap();
+    let plan = compile(&converted).unwrap();
+    assert!(plan.events.iter().any(|a| a.code == "K68"));
+    assert_eq!(
+        converted
+            .rotation
+            .nodes
+            .iter()
+            .filter(|n| n.action == "light")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn store_delete_lifecycle_removes_entries_and_images() {
+    let (file, db) = setup();
+    let p = presets().remove(0);
+    db.project(p.clone()).unwrap();
+    assert_eq!(db.list::<Project>("project").unwrap().len(), 1);
+    db.remove("project", &p.id).unwrap();
+    assert!(db.list::<Project>("project").unwrap().is_empty());
+
+    let bytes = include_bytes!("../../examples/ocr-settlement.png");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/ocr-settlement.png");
+    let (info, _) = screenshot::import(&path, 96).unwrap();
+    db.add_image(&info, bytes).unwrap();
+    db.put(
+        "image_ocr",
+        &info.id,
+        &ImageReading {
+            ocr: None,
+            error: Some("测试".into()),
+        },
+    )
+    .unwrap();
+    assert_eq!(db.images().unwrap().len(), 1);
+    db.remove_image(&info.id).unwrap();
+    assert!(db.images().unwrap().is_empty());
+    assert!(db
+        .get::<ImageReading>("image_ocr", &info.id)
+        .unwrap()
+        .is_none());
+
+    drop(db);
+    fs::remove_file(file).unwrap();
+}

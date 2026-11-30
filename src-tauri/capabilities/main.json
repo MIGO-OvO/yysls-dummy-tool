@@ -1,7 +1,8 @@
 {
   "identifier": "main",
   "windows": [
-    "main"
+    "main",
+    "hud"
   ],
   "permissions": [
     "core:default",

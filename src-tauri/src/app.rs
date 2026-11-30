@@ -113,11 +113,45 @@ impl Controls {
         Ok(())
     }
 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HudConfig {
+    pub enabled: bool,
+    pub anchor: String,
+}
+impl Default for HudConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            anchor: "top-right".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Telemetry {
+    pub state: &'static str,
+    pub active_kind: Option<&'static str>,
+    pub phase_state: Option<&'static str>,
+    pub elapsed_us: i64,
+    pub total_us: i64,
+    pub count: usize,
+    pub current_label: Option<String>,
+    pub step_index: usize,
+    pub total_steps: usize,
+    pub armed_weapon: Option<String>,
+    pub armed_project: Option<String>,
+    pub target_title: Option<String>,
+    pub controls: Controls,
+}
+
 #[derive(Clone, Deserialize)]
 pub struct RecordRequest {
     pub project: Project,
     pub target: Target,
     pub motion: bool,
+    #[serde(default)]
+    pub movement_mode: recording::MovementMode,
     pub delay_ms: u64,
 }
 #[derive(Deserialize)]
@@ -147,24 +181,146 @@ struct PreparedPlay {
 #[derive(Default)]
 struct Runtime {
     active: Option<(&'static str, Arc<AtomicBool>)>,
+    active_phase: Option<(&'static str, &'static str)>,
+    active_elapsed_us: i64,
+    active_total_us: i64,
+    active_count: usize,
+    active_target: Option<Target>,
+    active_steps: Vec<(i64, i64, String)>,
     updating: bool,
     armed: Option<RecordRequest>,
     armed_play: Option<PreparedPlay>,
     controls: Controls,
+    hud: HudConfig,
     warning: String,
+}
+impl Runtime {
+    fn telemetry(&self) -> Telemetry {
+        let state = if let Some((kind, pstate)) = self.active_phase {
+            match (kind, pstate) {
+                ("record", "countdown") => "record_countdown",
+                ("record", _) => "recording",
+                ("play", "countdown") => "play_countdown",
+                ("play", "capture") => "capturing",
+                ("play", _) => "playing",
+                ("image", _) => "capturing",
+                _ => "idle",
+            }
+        } else if let Some((kind, _)) = self.active {
+            match kind {
+                "record" => "recording",
+                "play" => "playing",
+                "image" => "capturing",
+                _ => "idle",
+            }
+        } else if self.armed_play.is_some() {
+            "armed_play"
+        } else if self.armed.is_some() {
+            "armed_record"
+        } else {
+            "idle"
+        };
+        let total_steps = self.active_steps.len();
+        let (current_label, step_index) = if state == "playing" && total_steps > 0 {
+            let idx = self
+                .active_steps
+                .iter()
+                .position(|(s, e, _)| self.active_elapsed_us >= *s && self.active_elapsed_us <= *e)
+                .or_else(|| {
+                    self.active_steps
+                        .iter()
+                        .rposition(|(s, _, _)| self.active_elapsed_us >= *s)
+                });
+            match idx {
+                Some(i) => (Some(self.active_steps[i].2.clone()), i + 1),
+                None => (Some(self.active_steps[0].2.clone()), 0),
+            }
+        } else {
+            (None, 0)
+        };
+        Telemetry {
+            state,
+            active_kind: self.active.as_ref().map(|v| v.0),
+            phase_state: self.active_phase.map(|v| v.1),
+            elapsed_us: self.active_elapsed_us,
+            total_us: self.active_total_us,
+            count: self.active_count,
+            current_label,
+            step_index,
+            total_steps,
+            armed_weapon: self
+                .armed
+                .as_ref()
+                .map(|r| r.project.build.weapons[r.project.rotation.starting_weapon].clone()),
+            armed_project: self
+                .armed_play
+                .as_ref()
+                .map(|r| r.variant.project.name.clone()),
+            target_title: self
+                .active_target
+                .as_ref()
+                .map(|t| t.title.clone())
+                .or_else(|| self.armed_play.as_ref().map(|r| r.target.title.clone()))
+                .or_else(|| self.armed.as_ref().map(|r| r.target.title.clone())),
+            controls: self.controls.clone(),
+        }
+    }
 }
 pub struct AppState {
     db: Mutex<Store>,
     runtime: Mutex<Runtime>,
 }
-fn phase(app: &AppHandle, kind: &str, state: &str, elapsed_us: i64, count: usize) {
+fn sync_hud(app: &AppHandle, rt: &Runtime, override_target: Option<&Target>) {
+    if let Some(hud_win) = app.get_webview_window("hud") {
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = hud_win.hwnd() {
+            let target = override_target
+                .or(rt.active_target.as_ref())
+                .or_else(|| rt.armed_play.as_ref().map(|r| &r.target))
+                .or_else(|| rt.armed.as_ref().map(|r| &r.target));
+            native::configure_hud(hwnd.0 as isize, rt.hud.enabled, &rt.hud.anchor, target);
+        }
+    }
+}
+fn emit_telemetry(app: &AppHandle) {
+    let payload = {
+        let state = app.state::<AppState>();
+        let Ok(rt) = state.runtime.lock() else {
+            return;
+        };
+        rt.telemetry()
+    };
+    let _ = app.emit("telemetry", payload);
+}
+fn phase(app: &AppHandle, kind: &'static str, state_name: &'static str, elapsed_us: i64, count: usize) {
+    {
+        let state = app.state::<AppState>();
+        if let Ok(mut rt) = state.runtime.lock() {
+            rt.active_phase = Some((kind, state_name));
+            rt.active_elapsed_us = elapsed_us;
+            rt.active_count = count;
+        };
+    }
     let _ = app.emit(
         "phase",
-        json!({"kind":kind,"state":state,"elapsed_us":elapsed_us,"count":count}),
+        json!({"kind":kind,"state":state_name,"elapsed_us":elapsed_us,"count":count}),
     );
+    emit_telemetry(app);
 }
 fn done(app: &AppHandle, kind: &str, result: Result<String>, capture: Option<Result<String>>) {
-    app.state::<AppState>().runtime.lock().unwrap().active = None;
+    {
+        let state = app.state::<AppState>();
+        let mut rt = state.runtime.lock().unwrap();
+        rt.active = None;
+        rt.active_phase = None;
+        rt.active_elapsed_us = 0;
+        rt.active_total_us = 0;
+        rt.active_count = 0;
+        rt.active_target = None;
+        rt.active_steps.clear();
+        sync_hud(app, &rt, None);
+    }
+    emit_telemetry(app);
     let (image_id, capture_error) = match capture {
         Some(Ok(id)) => (Some(id), None),
         Some(Err(error)) => (None, Some(error)),
@@ -201,7 +357,7 @@ fn presets() -> Vec<Project> {
 }
 #[tauri::command]
 fn bootstrap(state: State<AppState>) -> Result<Value> {
-    let (controls, warning, active, armed_weapon, armed_test) = {
+    let (controls, warning, active, armed_weapon, armed_test, hud, telemetry) = {
         let rt = state.runtime.lock().map_err(err)?;
         (
             rt.controls.clone(),
@@ -213,6 +369,8 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
             rt.armed_play
                 .as_ref()
                 .map(|r| json!({"project":r.variant.project.name,"target":r.target.title})),
+            rt.hud.clone(),
+            rt.telemetry(),
         )
     };
     let db = state.db.lock().map_err(err)?;
@@ -220,7 +378,7 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
     let records=sessions.iter().map(|s|{
         let name=db.get::<String>("recording_name",&s.id)?.as_deref().unwrap_or(&s.name).to_owned();
         Ok(json!({"id":s.id,"name":name,"created_at":s.created_at,"duration_us":s.duration_us,"reason":s.reason,
-            "count":s.raw.len(),"truncated":s.truncated,"motion":s.motion,"build":s.project.build.name}))
+            "count":s.raw.len(),"truncated":s.truncated,"motion":s.motion,"movement_mode":s.movement_mode,"build":s.project.build.name}))
     }).collect::<Result<Vec<_>>>()?;
     let sessions: std::collections::HashMap<_, _> =
         sessions.iter().map(|s| (s.id.as_str(), s)).collect();
@@ -242,13 +400,29 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
     }
     let runs: Vec<_> = runs
         .iter()
-        .map(|r| json!({"task_id":r.task_id,"round":r.round}))
+        .map(|r| {
+            json!({
+                "id": r.id,
+                "task_id": r.task_id,
+                "round": r.round,
+                "group": r.group,
+                "created_at": r.created_at,
+                "project_name": r.snapshot.project.name,
+                "build_name": r.snapshot.project.build.name,
+                "gear_name": r.snapshot.gear.name,
+                "reason": r.report.reason,
+                "elapsed_us": r.report.elapsed_us,
+                "metrics": r.report.metrics,
+                "settlement": r.settlement,
+                "exclusion": r.exclusion(),
+            })
+        })
         .collect();
     Ok(
         json!({"presets":presets(),"projects":projects,"recordings":records,
         "tasks":db.list::<Task>("task")?,"runs":runs,"controls":controls,"warning":warning,
         "active":active,"armed_weapon":armed_weapon,"armed_test":armed_test,"images":images,
-        "workspace":db.workspace()?}),
+        "hud":hud,"telemetry":telemetry,"workspace":db.workspace()?}),
     )
 }
 #[tauri::command]
@@ -288,7 +462,7 @@ fn save_workspace(state: State<AppState>, key: String, value: Value) -> Result<(
         .put("workspace_v1", &key, &value)
 }
 #[tauri::command]
-fn finish_close(window: WebviewWindow, state: State<AppState>) -> Result<()> {
+fn finish_close(app: AppHandle, window: WebviewWindow, state: State<AppState>) -> Result<()> {
     let mut rt = state.runtime.lock().map_err(err)?;
     if rt.updating {
         return Err("正在安装更新".into());
@@ -300,7 +474,31 @@ fn finish_close(window: WebviewWindow, state: State<AppState>) -> Result<()> {
     rt.armed = None;
     rt.armed_play = None;
     drop(rt);
+    if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.destroy();
+    }
     window.destroy().map_err(err)
+}
+#[tauri::command]
+fn get_telemetry(state: State<AppState>) -> Result<Telemetry> {
+    Ok(state.runtime.lock().map_err(err)?.telemetry())
+}
+#[tauri::command]
+fn set_hud_config(
+    app: AppHandle,
+    state: State<AppState>,
+    config: HudConfig,
+    target: Option<Target>,
+) -> Result<HudConfig> {
+    let mut rt = state.runtime.lock().map_err(err)?;
+    rt.hud = config.clone();
+    state
+        .db
+        .lock()
+        .map_err(err)?
+        .put("settings", "hud", &config)?;
+    sync_hud(&app, &rt, target.as_ref());
+    Ok(config)
 }
 #[tauri::command]
 async fn install_update(app: AppHandle, version: String) -> Result<()> {
@@ -373,21 +571,51 @@ fn set_controls(
             }
         }
     }
-    Ok(rt.warning.clone())
+    let warning = rt.warning.clone();
+    sync_hud(&app, &rt, None);
+    drop(rt);
+    emit_telemetry(&app);
+    Ok(warning)
 }
 #[tauri::command]
-fn arm_record(state: State<AppState>, request: RecordRequest) -> Result<()> {
+fn arm_record(app: AppHandle, state: State<AppState>, request: RecordRequest) -> Result<()> {
     let mut request = request;
     request.project.keymap.fill_recording_bindings();
-    let mut rt = state.runtime.lock().map_err(err)?;
-    if rt.active.is_some() {
-        return Err("请在空闲时设置录制".into());
+    {
+        let mut rt = state.runtime.lock().map_err(err)?;
+        if rt.active.is_some() {
+            return Err("请在空闲时设置录制".into());
+        }
+        check_target(&request.target, request.delay_ms)?;
+        compile_draft(&request.project)?;
+        rt.controls.validate(&request.project)?;
+        rt.armed_play = None;
+        rt.armed = Some(request);
+        sync_hud(&app, &rt, None);
     }
-    check_target(&request.target, request.delay_ms)?;
-    compile_draft(&request.project)?;
-    rt.controls.validate(&request.project)?;
-    rt.armed = Some(request);
+    emit_telemetry(&app);
     Ok(())
+}
+#[tauri::command]
+fn disarm_record(app: AppHandle, state: State<AppState>) -> Result<()> {
+    {
+        let mut rt = state.runtime.lock().map_err(err)?;
+        rt.armed = None;
+        sync_hud(&app, &rt, None);
+    }
+    emit_telemetry(&app);
+    Ok(())
+}
+fn capture_keymap_for_mode(base: &Keymap, mode: recording::MovementMode) -> Keymap {
+    let mut map = base.clone();
+    if mode == recording::MovementMode::Off {
+        for dir in ["move_forward", "move_back", "move_left", "move_right"] {
+            map.bindings.remove(dir);
+        }
+        return map;
+    }
+    map.fill_recording_bindings();
+    map
 }
 fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
     let state = app.state::<AppState>();
@@ -398,13 +626,19 @@ fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
     let mut request = request
         .or_else(|| rt.armed.clone())
         .ok_or("请先在录制页准备录制")?;
+    let capture_map = capture_keymap_for_mode(&request.project.keymap, request.movement_mode);
     request.project.keymap.fill_recording_bindings();
     check_target(&request.target, request.delay_ms)?;
     compile_draft(&request.project)?;
     rt.controls.validate(&request.project)?;
     let codes = rt.controls.codes();
     let cancel = begin(&mut rt, "record")?;
+    rt.active_target = Some(request.target.clone());
+    rt.active_total_us = request.delay_ms as i64 * 1000;
     rt.armed = Some(request.clone());
+    sync_hud(app, &rt, None);
+    drop(rt);
+    emit_telemetry(app);
     let app = app.clone();
     thread::spawn(move || {
         phase(
@@ -418,7 +652,7 @@ fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
             let env = native::environment(&request.target)?;
             let (atoms, duration_us, reason) = hooks::capture(
                 &request.target,
-                &request.project.keymap,
+                &capture_map,
                 &codes,
                 request.motion,
                 request.delay_ms,
@@ -439,6 +673,7 @@ fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
                 target: request.target,
                 environment: env,
                 motion: request.motion,
+                movement_mode: request.movement_mode,
                 reason,
                 duration_us,
                 raw,
@@ -468,9 +703,54 @@ fn stop(state: State<AppState>) -> Result<()> {
 }
 #[tauri::command]
 fn recording_detail(state: State<AppState>, id: String) -> Result<Value> {
-    let recording = state.db.lock().map_err(err)?.recording(&id)?;
-    let trace = recording::weapon_trace(&recording, 300);
-    Ok(json!({"recording":recording,"trace":trace}))
+    let db = state.db.lock().map_err(err)?;
+    let recording = db.recording(&id)?;
+    let trace = recording::weapon_trace(&recording, recording.raw.len());
+    let edits = db.get::<recording::SavedRecordingEdits>("recording_edits", &id)?;
+    let default_opts = recording::RecordingAnalyzeOptions {
+        movement_mode: recording.movement_mode,
+        ..Default::default()
+    };
+    let default_ops = recording::analyze_recording(&recording, &default_opts);
+    Ok(json!({
+        "recording": recording,
+        "trace": trace,
+        "edits": edits,
+        "default_ops": default_ops,
+        "default_options": default_opts
+    }))
+}
+#[tauri::command]
+fn analyze_recording_ops(
+    state: State<AppState>,
+    id: String,
+    options: recording::RecordingAnalyzeOptions,
+) -> Result<Vec<recording::RecordedOp>> {
+    let db = state.db.lock().map_err(err)?;
+    let recording = db.recording(&id)?;
+    Ok(recording::analyze_recording(&recording, &options))
+}
+#[tauri::command]
+fn save_recording_edits(
+    state: State<AppState>,
+    id: String,
+    edits: recording::SavedRecordingEdits,
+) -> Result<()> {
+    let db = state.db.lock().map_err(err)?;
+    db.recording(&id)?;
+    db.put("recording_edits", &id, &edits)
+}
+#[tauri::command]
+fn reset_recording_edits(state: State<AppState>, id: String) -> Result<Value> {
+    let db = state.db.lock().map_err(err)?;
+    let recording = db.recording(&id)?;
+    db.remove("recording_edits", &id)?;
+    let default_opts = recording::RecordingAnalyzeOptions {
+        movement_mode: recording.movement_mode,
+        ..Default::default()
+    };
+    let ops = recording::analyze_recording(&recording, &default_opts);
+    Ok(json!({"options": default_opts, "ops": ops}))
 }
 #[tauri::command]
 fn import_recording(state: State<AppState>, mut recording: RecordingSession) -> Result<String> {
@@ -528,13 +808,61 @@ fn convert_recording(
     id: String,
     from_us: i64,
     to_us: i64,
+    ops: Option<Vec<recording::RecordedOp>>,
 ) -> Result<Project> {
     let db = state.db.lock().map_err(err)?;
     let mut record = db.recording(&id)?;
     if let Some(name) = db.get("recording_name", &id)? {
         record.name = name;
     }
+    if let Some(ops) = ops {
+        return recording::convert_with_ops(&record, &ops, from_us, to_us);
+    }
+    if let Some(edits) = db.get::<recording::SavedRecordingEdits>("recording_edits", &id)? {
+        return recording::convert_with_ops(&record, &edits.ops, from_us, to_us);
+    }
     recording::convert(&record, from_us, to_us)
+}
+#[tauri::command]
+fn delete_project(state: State<AppState>, id: String) -> Result<()> {
+    state.db.lock().map_err(err)?.remove("project", &id)
+}
+#[tauri::command]
+fn delete_recording(state: State<AppState>, id: String) -> Result<()> {
+    let db = state.db.lock().map_err(err)?;
+    db.remove("recording", &id)?;
+    db.remove("recording_name", &id)?;
+    db.remove("recording_edits", &id)?;
+    Ok(())
+}
+#[tauri::command]
+fn delete_task(state: State<AppState>, id: String) -> Result<()> {
+    state.db.lock().map_err(err)?.remove("task", &id)
+}
+#[tauri::command]
+fn delete_run(state: State<AppState>, id: String) -> Result<()> {
+    state.db.lock().map_err(err)?.remove("run", &id)
+}
+#[tauri::command]
+fn delete_image(state: State<AppState>, id: String) -> Result<()> {
+    state.db.lock().map_err(err)?.remove_image(&id)
+}
+#[tauri::command]
+fn update_run_settlement(
+    state: State<AppState>,
+    id: String,
+    settlement: Settlement,
+) -> Result<TestRun> {
+    state.db.lock().map_err(err)?.update_result(&id, settlement)
+}
+#[tauri::command]
+fn export_runs_csv(state: State<AppState>, task_id: Option<String>) -> Result<String> {
+    let mut runs = state.db.lock().map_err(err)?.list::<TestRun>("run")?;
+    if let Some(tid) = task_id.filter(|s| !s.is_empty()) {
+        runs.retain(|r| r.task_id.as_deref() == Some(&tid));
+    }
+    runs.sort_by_key(|r| (r.created_at.clone(), r.round));
+    Ok(csv(&runs))
 }
 fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<PreparedPlay> {
     if rt.active.is_some() {
@@ -604,14 +932,24 @@ fn prepare_play(state: &AppState, rt: &Runtime, request: PlayRequest) -> Result<
     })
 }
 #[tauri::command]
-fn arm_play(state: State<AppState>, request: PlayRequest) -> Result<()> {
-    let mut rt = state.runtime.lock().map_err(err)?;
-    rt.armed_play = Some(prepare_play(&state, &rt, request)?);
+fn arm_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> Result<()> {
+    {
+        let mut rt = state.runtime.lock().map_err(err)?;
+        rt.armed = None;
+        rt.armed_play = Some(prepare_play(&state, &rt, request)?);
+        sync_hud(&app, &rt, None);
+    }
+    emit_telemetry(&app);
     Ok(())
 }
 #[tauri::command]
-fn disarm_play(state: State<AppState>) -> Result<()> {
-    state.runtime.lock().map_err(err)?.armed_play = None;
+fn disarm_play(app: AppHandle, state: State<AppState>) -> Result<()> {
+    {
+        let mut rt = state.runtime.lock().map_err(err)?;
+        rt.armed_play = None;
+        sync_hud(&app, &rt, None);
+    }
+    emit_telemetry(&app);
     Ok(())
 }
 #[tauri::command]
@@ -623,6 +961,18 @@ fn start_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> R
 fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<()> {
     let cancel = begin(rt, "play")?;
     rt.armed_play = None;
+    rt.active_target = Some(play.target.clone());
+    rt.active_total_us = play.plan.duration_us;
+    rt.active_steps = play
+        .variant
+        .project
+        .rotation
+        .nodes
+        .iter()
+        .filter(|n| !matches!(n.kind, Kind::Start | Kind::End))
+        .map(|n| (n.start_us, n.start_us + n.duration_us, n.label.clone()))
+        .collect();
+    sync_hud(&app, rt, None);
     let PreparedPlay {
         variant,
         protocol,
@@ -634,7 +984,9 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
         group,
         plan,
     } = play;
+    let app_for_emit = app.clone();
     thread::spawn(move || {
+        emit_telemetry(&app_for_emit);
         phase(&app, "play", "countdown", delay_ms as i64 * 1000, 0);
         let run_id = id();
         let mut image = None;
@@ -706,17 +1058,69 @@ fn capture_image(
     delay_ms: u64,
 ) -> Result<()> {
     check_target(&target, delay_ms)?;
-    let cancel = begin(&mut *state.runtime.lock().map_err(err)?, "image")?;
-    thread::spawn(move || {
-        phase(&app, "image", "countdown", delay_ms as i64 * 1000, 0);
-        let result = (|| -> Result<String> {
-            engine::countdown(delay_ms, &cancel)?;
-            let (info, png) = screenshot::capture(&target)?;
-            store_image(&app, &info, &png)?;
-            Ok(info.id)
-        })();
-        done(&app, "image", result, None);
-    });
+    {
+        let mut rt = state.runtime.lock().map_err(err)?;
+        let cancel = begin(&mut rt, "image")?;
+        rt.active_target = Some(target.clone());
+        rt.active_total_us = delay_ms as i64 * 1000;
+        let app_clone = app.clone();
+        thread::spawn(move || {
+            phase(&app_clone, "image", "countdown", delay_ms as i64 * 1000, 0);
+            let result = (|| -> Result<String> {
+                engine::countdown(delay_ms, &cancel)?;
+                let (info, png) = screenshot::capture(&target)?;
+                store_image(&app_clone, &info, &png)?;
+                Ok(info.id)
+            })();
+            done(&app_clone, "image", result, None);
+        });
+    }
+    emit_telemetry(&app);
+    Ok(())
+}
+fn sync_run_settlement(db: &Store, info: &ImageInfo, ocr: &OcrRead) -> Result<()> {
+    let Some(run_id) = info.run_id.as_deref() else {
+        return Ok(());
+    };
+    if ocr.damage.is_none() && ocr.dps.is_none() {
+        return Ok(());
+    }
+    let Some(run) = db.get::<TestRun>("run", run_id)? else {
+        return Ok(());
+    };
+    let prev = run.settlement.as_ref();
+    let duration_us = ocr
+        .duration_us
+        .or_else(|| prev.and_then(|s| s.duration_us))
+        .or(Some(run.protocol.duration_us));
+    let damage = ocr.damage.or_else(|| prev.and_then(|s| s.damage));
+    let dps = ocr.dps.or_else(|| prev.and_then(|s| s.dps));
+    if damage.is_none() || dps.is_none() || duration_us.is_none() {
+        return Ok(());
+    }
+    let settlement = Settlement {
+        damage,
+        dps,
+        duration_us,
+        timing_note: prev
+            .map(|s| s.timing_note.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| {
+                if ocr.duration_us.is_none() {
+                    "沿用协议统计时长".into()
+                } else {
+                    String::new()
+                }
+            }),
+        image_id: Some(info.id.clone()),
+        ocr: Some(ocr.clone()),
+        observation: prev.map(|s| s.observation.clone()).unwrap_or_default(),
+        exclusion: prev.map(|s| s.exclusion.clone()).unwrap_or_default(),
+        include_outside_tolerance: prev.is_some_and(|s| s.include_outside_tolerance),
+    };
+    if settlement.validate().is_ok() {
+        let _ = db.update_result(run_id, settlement);
+    }
     Ok(())
 }
 fn store_image(app: &AppHandle, info: &ImageInfo, png: &[u8]) -> Result<()> {
@@ -737,7 +1141,11 @@ fn store_image(app: &AppHandle, info: &ImageInfo, png: &[u8]) -> Result<()> {
         },
     };
     let db = state.db.lock().map_err(err)?;
-    db.put("image_ocr", &info.id, &reading)
+    db.put("image_ocr", &info.id, &reading)?;
+    if let Some(ocr) = &reading.ocr {
+        sync_run_settlement(&db, info, ocr)?;
+    }
+    Ok(())
 }
 #[tauri::command]
 async fn import_image(app: AppHandle, path: PathBuf, dpi: u32) -> Result<ImageInfo> {
@@ -786,6 +1194,7 @@ async fn recognize_image(app: AppHandle, id: String, region: Option<Region>) -> 
                 },
             )?;
         }
+        sync_run_settlement(&db, &info, &ocr)?;
         Ok(ocr)
     })
     .await
@@ -853,6 +1262,9 @@ pub fn run() {
                         let play = rt.armed_play.take().unwrap();
                         if let Err(e) = launch_play(app.clone(), &mut rt, play) {
                             let _ = app.emit("operation", json!({"kind":"play","error":e}));
+                        } else {
+                            drop(rt);
+                            emit_telemetry(app);
                         }
                     } else if *shortcut == record
                         && rt.armed.as_ref().is_some_and(|r| r.target.focused())
@@ -882,8 +1294,12 @@ pub fn run() {
                 .map(Controls::from_storage)
                 .transpose()?
                 .unwrap_or_default();
+            let hud = db
+                .get::<HudConfig>("settings", "hud")?
+                .unwrap_or_default();
             let mut runtime = Runtime {
                 controls,
+                hud,
                 ..Default::default()
             };
             for s in runtime.controls.shortcuts()? {
@@ -891,6 +1307,7 @@ pub fn run() {
                     runtime.warning = format!("部分全局快捷键不可用，{e}");
                 }
             }
+            sync_hud(app.handle(), &runtime, None);
             app.manage(AppState {
                 db: Mutex::new(db),
                 runtime: Mutex::new(runtime),
@@ -915,16 +1332,29 @@ pub fn run() {
             save_project,
             save_workspace,
             finish_close,
+            get_telemetry,
+            set_hud_config,
             update::check_update,
             install_update,
             set_controls,
             arm_record,
+            disarm_record,
             start_record,
             stop,
             recording_detail,
+            analyze_recording_ops,
+            save_recording_edits,
+            reset_recording_edits,
             import_recording,
             rename_recording,
             convert_recording,
+            delete_project,
+            delete_recording,
+            delete_task,
+            delete_run,
+            delete_image,
+            update_run_settlement,
+            export_runs_csv,
             arm_play,
             disarm_play,
             start_play,

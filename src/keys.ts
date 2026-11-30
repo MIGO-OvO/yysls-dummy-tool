@@ -45,3 +45,54 @@ export const movementActions = ['move_forward', 'move_left', 'move_back', 'move_
 export const recordingDefaults = Object.fromEntries(
   [...movementActions, 'switch_scroll'].map(action => [action, keymapPresets[0].bindings[action]]),
 )
+
+export interface DirectionPreset {
+  id: string
+  label: string
+  arrow: string
+  actions: string[]
+}
+
+export const DIRECTION_CELLS: DirectionPreset[] = [
+  { id: 'fl', label: '前左', arrow: '↖', actions: ['move_forward', 'move_left'] },
+  { id: 'f', label: '向前', arrow: '↑', actions: ['move_forward'] },
+  { id: 'fr', label: '前右', arrow: '↗', actions: ['move_forward', 'move_right'] },
+  { id: 'l', label: '向左', arrow: '←', actions: ['move_left'] },
+  { id: 'none', label: '无方向', arrow: '·', actions: [] },
+  { id: 'r', label: '向右', arrow: '→', actions: ['move_right'] },
+  { id: 'bl', label: '后左', arrow: '↙', actions: ['move_back', 'move_left'] },
+  { id: 'b', label: '向后', arrow: '↓', actions: ['move_back'] },
+  { id: 'br', label: '后右', arrow: '↘', actions: ['move_back', 'move_right'] },
+]
+
+export function normalizeDirection(dir?: string[]): string[] {
+  if (!dir?.length) return []
+  const set = new Set(dir.filter(d => (movementActions as readonly string[]).includes(d)))
+  if (set.has('move_forward') && set.has('move_back')) {
+    set.delete('move_forward')
+    set.delete('move_back')
+  }
+  if (set.has('move_left') && set.has('move_right')) {
+    set.delete('move_left')
+    set.delete('move_right')
+  }
+  return movementActions.filter(d => set.has(d))
+}
+
+export function directionKey(dir?: string[]): string {
+  return normalizeDirection(dir).join('+')
+}
+
+export function directionBadge(dir?: string[], keymap?: Keymap): { arrow: string; keys: string; label: string } | null {
+  const norm = normalizeDirection(dir)
+  if (!norm.length) return null
+  const cell = DIRECTION_CELLS.find(c => directionKey(c.actions) === directionKey(norm))
+  const keys = norm
+    .map(action => chordLabel(keymap?.bindings[action] ?? keymapPresets[0].bindings[action]))
+    .join('+')
+  return {
+    arrow: cell?.arrow ?? '↗',
+    keys,
+    label: `${cell?.arrow ?? ''} ${keys}`.trim(),
+  }
+}

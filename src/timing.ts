@@ -1,4 +1,5 @@
-import type { Atom, Keymap, Kind, Point, Project, Step } from './types'
+import type { Atom, AxisIssue, Keymap, Kind, Point, Project, Step } from './types'
+import { normalizeDirection } from './keys'
 
 export const maximumUs = 3_600_000_000
 export const ms = (value: number) => value / 1000
@@ -218,4 +219,248 @@ export function withNodes(project: Project, nodes: Step[], resetLayout = false, 
 export function blank(project: Project): Project {
   const rotation = { ...project.rotation, source: '手动排轴', calibration: '待实机标定' }
   return withNodes({ ...project, rotation }, link([step('start', '开始'), step('end', '结束', 1_000_000)]), true)
+}
+
+export function rowGapAfter(nodes: Step[], index: number): number {
+  if (index < 0 || index >= nodes.length - 1) return 0
+  return nodes[index + 1].start_us - endAt(nodes[index])
+}
+
+export function reorderSequence(nodes: Step[], fromIndex: number, toIndex: number): Step[] {
+  if (
+    fromIndex < 1 ||
+    toIndex < 1 ||
+    fromIndex >= nodes.length - 1 ||
+    toIndex >= nodes.length - 1 ||
+    fromIndex === toIndex
+  ) {
+    return nodes
+  }
+  const leadGap = Math.max(0, nodes[1].start_us)
+  const items = nodes.slice(1, -1).map((node, idx) => ({
+    node,
+    gap: rowGapAfter(nodes, idx + 1),
+  }))
+  const [moved] = items.splice(fromIndex - 1, 1)
+  items.splice(toIndex - 1, 0, moved)
+
+  let cursor = leadGap
+  let prevStart = 0
+  const rebuilt: Step[] = []
+  for (const item of items) {
+    const start_us = Math.max(prevStart, cursor)
+    rebuilt.push({ ...item.node, start_us })
+    prevStart = start_us
+    cursor = start_us + item.node.duration_us + item.gap
+  }
+  const maxEnd = rebuilt.reduce((max, n) => Math.max(max, endAt(n)), 0)
+  const endNode: Step = {
+    ...nodes[nodes.length - 1],
+    start_us: Math.max(prevStart, cursor, maxEnd),
+  }
+  return valid(link([nodes[0], ...rebuilt, endNode]))
+}
+
+export function insertAtGap(nodes: Step[], afterIndex: number, fragment: Step[]): Step[] {
+  if (!fragment.length) return nodes
+  const i = Math.min(Math.max(0, afterIndex), nodes.length - 2)
+  const start = i === 0 ? 0 : Math.max(nodes[i].start_us, endAt(nodes[i])) + 100_000
+  const origin = fragment[0].start_us
+  const added = fragment.map(n => ({ ...n, start_us: start + n.start_us - origin }))
+  const addedMaxEnd = Math.max(...added.map(endAt))
+  const pad = i === nodes.length - 2 ? 0 : 100_000
+  const shift = Math.max(0, addedMaxEnd + pad - nodes[i + 1].start_us)
+  return valid(link([
+    ...nodes.slice(0, i + 1),
+    ...added,
+    ...nodes.slice(i + 1).map(n => ({ ...n, start_us: n.start_us + shift })),
+  ]))
+}
+
+export interface RowBatchPatch {
+  duration?: { op: 'set' | 'delta'; us: number }
+  animation?: { op: 'set' | 'delta'; us: number }
+  direction?: string[]
+  dirLeadUs?: number
+}
+
+export function batchEditRows(
+  nodes: Step[],
+  ids: string[],
+  patch: RowBatchPatch,
+  mode: Mode,
+  keymap: Keymap,
+): Step[] {
+  const selected = new Set(ids)
+  let next = nodes
+  let edited = false
+
+  for (let i = 1; i < next.length - 1; i++) {
+    const node = next[i]
+    if (!selected.has(node.id)) continue
+
+    if (patch.duration && canBatch(node, 'duration', mode, keymap)) {
+      const target = patch.duration.op === 'set'
+        ? patch.duration.us
+        : Math.max(0, node.duration_us + patch.duration.us)
+      next = adjustTime(next, i, 'duration', target, mode)
+      edited = true
+    }
+
+    if (patch.animation && canBatch(next[i], 'animation', mode, keymap)) {
+      const currAnim = next[i].animation_us ?? 0
+      const target = patch.animation.op === 'set'
+        ? Math.max(0, patch.animation.us)
+        : Math.max(0, currAnim + patch.animation.us)
+      next = adjustTime(next, i, 'animation', target, mode)
+      edited = true
+    }
+
+    if (patch.direction !== undefined && (next[i].kind === 'action' || (next[i].kind === 'combo' && !next[i].literal_input))) {
+      const dir = normalizeDirection(patch.direction)
+      next = next.map((n, idx) => idx === i ? { ...n, direction: dir } : n)
+      edited = true
+    }
+
+    if (patch.dirLeadUs !== undefined && (next[i].kind === 'action' || (next[i].kind === 'combo' && !next[i].literal_input))) {
+      if (!Number.isSafeInteger(patch.dirLeadUs) || patch.dirLeadUs < 0 || patch.dirLeadUs > 200_000) {
+        throw Error('方向预按提前量须在 0–0.200 秒内')
+      }
+      next = next.map((n, idx) => idx === i ? { ...n, dir_lead_us: patch.dirLeadUs } : n)
+      edited = true
+    }
+  }
+
+  if (!edited) throw Error('请选择可编辑的操作行并填写修改项')
+  return valid(next)
+}
+
+export function batchEditGaps(
+  nodes: Step[],
+  gapIndices: number[],
+  op: 'set' | 'delta',
+  amountUs: number,
+  mode: Mode,
+): Step[] {
+  if (!Number.isSafeInteger(amountUs) || Math.abs(amountUs) > maximumUs) {
+    throw Error('请输入有效的秒数')
+  }
+  const indices = [...new Set(gapIndices)].filter(i => i >= 0 && i < nodes.length - 1).sort((a, b) => a - b)
+  if (!indices.length) throw Error('请选择至少一个连接间隔')
+
+  let next = nodes
+  let edited = false
+  for (const i of indices) {
+    const curGap = rowGapAfter(next, i)
+    const targetGap = op === 'set' ? amountUs : curGap + amountUs
+    const delta = targetGap - curGap
+    if (mode === 'lock') {
+      if (i === 0 || next[i].kind === 'loop' || next[i].kind === 'start' || next[i].kind === 'end') {
+        continue
+      }
+      const nextDuration = next[i].duration_us - delta
+      if (nextDuration < 0) throw Error(`「${next[i].label}」锁定后续时刻时按住时长不能为负`)
+      next = replace(next, i, resize(next[i], nextDuration), 'lock')
+      edited = true
+    } else {
+      next = next.map((n, idx) => idx > i ? { ...n, start_us: n.start_us + delta } : n)
+      edited = true
+    }
+  }
+  if (!edited) throw Error('当前所选间隔在锁定模式下不可反推时长，请切换为「推动后续节点」')
+  return valid(next)
+}
+
+export function diagnoseAxis(project: Project): AxisIssue[] {
+  const issues: AxisIssue[] = []
+  const { nodes } = project.rotation
+  const bindings = project.keymap.bindings
+
+  if (!project.game_version.trim() || project.game_version === '待填写') {
+    issues.push({
+      id: 'missing-version',
+      severity: 'warn',
+      title: '尚未填写游戏客户端版本',
+      detail: '建议在「键位与流派」中标明客户端版本，便于日后核对轴时效性。',
+    })
+  }
+
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const a = nodes[i]
+    const b = nodes[i + 1]
+    if (i > 0 && b.kind !== 'end') {
+      const gap = rowGapAfter(nodes, i)
+      if (gap < 0) {
+        issues.push({
+          id: `overlap-${a.id}-${b.id}`,
+          severity: 'warn',
+          title: `动作重叠 (${(gap / 1_000_000).toFixed(3)} s)`,
+          detail: `「${a.label}」松开前已触发「${b.label}」，请确认游戏内不冲突。`,
+          gapIndex: i,
+          stepId: b.id,
+        })
+      }
+      const anim = a.animation_us ?? 0
+      if (anim > a.duration_us && b.kind !== 'wait' && a.start_us + anim > b.start_us) {
+        const cut = ((a.start_us + anim - b.start_us) / 1_000_000).toFixed(3)
+        issues.push({
+          id: `anim-${a.id}-${b.id}`,
+          severity: 'warn',
+          title: `动画后摇未结束 (+${cut} s)`,
+          detail: `「${a.label}」动画占用尚未走完即衔接「${b.label}」，可能被后摇吞招。`,
+          stepId: a.id,
+          gapIndex: i,
+        })
+      }
+    }
+  }
+
+  // Check same-key overlap across primary action bindings / literal atoms
+  const intervals: { code: string; start: number; end: number; step: Step }[] = []
+  for (const n of nodes) {
+    if (n.kind === 'action' && n.action) {
+      const chord = bindings[n.action] ?? []
+      for (const code of chord) {
+        if (!code.startsWith('Wheel')) {
+          intervals.push({ code, start: n.start_us, end: endAt(n), step: n })
+        }
+      }
+    } else if (n.kind === 'combo' && n.atoms?.length) {
+      const held = new Map<string, number>()
+      for (const atom of n.atoms) {
+        if (atom.op === 'down') held.set(atom.code, n.start_us + atom.at_us)
+        else if (atom.op === 'up') {
+          const s = held.get(atom.code)
+          if (s !== undefined) {
+            intervals.push({ code: atom.code, start: s, end: n.start_us + atom.at_us, step: n })
+            held.delete(atom.code)
+          }
+        }
+      }
+    }
+  }
+  const byCode = new Map<string, typeof intervals>()
+  for (const item of intervals) {
+    const list = byCode.get(item.code) ?? []
+    list.push(item)
+    byCode.set(item.code, list)
+  }
+  for (const [code, list] of byCode) {
+    list.sort((a, b) => a.start - b.start || a.end - b.end)
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1]
+      const curr = list[i]
+      if (curr.start < prev.end) {
+        issues.push({
+          id: `key-conflict-${code}-${prev.step.id}-${curr.step.id}`,
+          severity: 'error',
+          title: `同键按住冲突 (${code})`,
+          detail: `「${prev.step.label}」尚未松开 ${code}，此时「${curr.step.label}」再次按下会编译失败。`,
+          stepId: curr.step.id,
+        })
+      }
+    }
+  }
+
+  return issues
 }

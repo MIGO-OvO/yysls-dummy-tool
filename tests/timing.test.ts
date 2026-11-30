@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrange, connectNodes, disconnect, editBatch, editTime, endAt, fromSeconds, gapAfter, insert, link, removeNodes, setAtoms, setLoop, step, toSeconds, withNodes } from '../src/timing'
+import { arrange, batchEditGaps, batchEditRows, connectNodes, diagnoseAxis, disconnect, editBatch, editTime, endAt, fromSeconds, gapAfter, insert, insertAtGap, link, removeNodes, reorderSequence, rowGapAfter, setAtoms, setLoop, step, toSeconds, withNodes } from '../src/timing'
 import presets from '../templates/presets.json'
 import type { Project } from '../src/types'
 
@@ -91,4 +91,63 @@ test('reconnecting either endpoint changes adjacency, while layout and deletion 
   assert.equal(removed[1].next,null)
   const p: Project = JSON.parse(JSON.stringify(presets[0]))
   assert.deepEqual(withNodes(p,draft,true,1.61).rotation.nodes,draft)
+})
+
+test('sequence table reorder carries duration and trailing gap and recalculates start times', () => {
+  // start@0, A@240ms(dur 60ms, gap 450ms), B@750ms(dur 100ms, gap 150ms), C@1000ms(dur 80ms, gap 120ms), end@1200ms
+  const nodes = link([
+    step('start', '开始'),
+    { ...step('action', 'A', 240_000, 60_000), action: 'special' },
+    { ...step('action', 'B', 750_000, 100_000), action: 'skill' },
+    { ...step('action', 'C', 1_000_000, 80_000), action: 'light' },
+    step('end', '结束', 1_200_000),
+  ])
+  // Move A (index 1) after C (index 3) -> order: B, C, A
+  const reordered = reorderSequence(nodes, 1, 3)
+  assert.deepEqual(reordered.map(n => n.label), ['开始', 'B', 'C', 'A', '结束'])
+  // B starts at 240ms (dur 100, gap 150) -> C starts at 490ms (dur 80, gap 120) -> A starts at 690ms (dur 60, gap 450) -> End@1200ms
+  assert.deepEqual(reordered.map(n => n.start_us), [0, 240_000, 490_000, 690_000, 1_200_000])
+  assert.deepEqual([rowGapAfter(reordered, 1), rowGapAfter(reordered, 2), rowGapAfter(reordered, 3)], [150_000, 120_000, 450_000])
+})
+
+test('batchEditRows and batchEditGaps support set and delta in push/lock modes and insertAtGap', () => {
+  const keymap: Project['keymap'] = JSON.parse(JSON.stringify(presets[0].keymap))
+  const nodes = link([
+    step('start', '开始'),
+    { ...step('action', 'A', 100_000, 60_000), action: 'special' },
+    { ...step('action', 'B', 300_000, 80_000), action: 'skill' },
+    step('end', '结束', 500_000),
+  ])
+  const deltaRows = batchEditRows(
+    nodes,
+    [nodes[1].id, nodes[2].id],
+    { duration: { op: 'delta', us: 20_000 }, direction: ['move_forward', 'move_left'], dirLeadUs: 15_000 },
+    'push',
+    keymap,
+  )
+  assert.deepEqual(deltaRows.slice(1, 3).map(n => n.duration_us), [80_000, 100_000])
+  assert.deepEqual(deltaRows[1].direction, ['move_forward', 'move_left'])
+  assert.equal(deltaRows[1].dir_lead_us, 15_000)
+  assert.equal(deltaRows[2].start_us, 320_000)
+
+  const setGaps = batchEditGaps(nodes, [0, 1], 'set', 50_000, 'push')
+  assert.deepEqual(setGaps.map(n => n.start_us), [0, 50_000, 160_000, 360_000])
+
+  const inserted = insertAtGap(nodes, 0, [{ ...step('action', '新', 0, 40_000), action: 'light' }])
+  assert.equal(inserted[1].label, '新')
+  assert.equal(inserted[2].start_us, 140_000)
+})
+
+test('diagnoseAxis detects key conflicts, negative gaps, and animation overrun', () => {
+  const p: Project = JSON.parse(JSON.stringify(presets[0]))
+  p.rotation.nodes = link([
+    step('start', '开始'),
+    { ...step('action', 'A', 100_000, 200_000), action: 'skill', animation_us: 350_000 },
+    { ...step('action', 'B', 250_000, 60_000), action: 'skill' },
+    step('end', '结束', 500_000),
+  ])
+  const issues = diagnoseAxis(p)
+  assert.ok(issues.some(i => i.severity === 'error' && i.title.includes('同键按住冲突')))
+  assert.ok(issues.some(i => i.title.includes('动作重叠')))
+  assert.ok(issues.some(i => i.title.includes('动画后摇未结束')))
 })

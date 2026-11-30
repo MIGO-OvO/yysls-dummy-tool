@@ -54,6 +54,15 @@ impl Store {
         item.map(|s| serde_json::from_str(&s).map_err(err))
             .transpose()
     }
+    pub fn remove(&self, kind: &str, id: &str) -> Result<()> {
+        self.0
+            .execute(
+                "DELETE FROM entries WHERE kind=?1 AND id=?2",
+                params![kind, id],
+            )
+            .map_err(err)?;
+        Ok(())
+    }
     pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
         let mut query = self
             .0
@@ -157,5 +166,12 @@ impl Store {
             .map_err(err)?
             .ok_or("找不到截图")?;
         Ok((serde_json::from_str(&meta).map_err(err)?, png))
+    }
+    pub fn remove_image(&self, id: &str) -> Result<()> {
+        self.0
+            .execute("DELETE FROM screenshots WHERE id=?1", [id])
+            .map_err(err)?;
+        self.remove("image_ocr", id)?;
+        Ok(())
     }
 }

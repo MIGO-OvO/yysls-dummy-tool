@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "砺衡",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "identifier": "io.github.migo-ovo.yysls-dummy-tool",
   "build": {
     "features": ["elevated-app"],
@@ -21,7 +21,23 @@
         "minHeight": 680,
         "dragDropEnabled": false,
         "decorations": false,
-        "backgroundColor": "#f1ede4"
+        "backgroundColor": "#F2F6FA"
+      },
+      {
+        "label": "hud",
+        "url": "index.html?hud=1",
+        "title": "砺衡状态悬浮条",
+        "width": 400,
+        "height": 56,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "focus": false,
+        "visible": false,
+        "backgroundColor": "#111418"
       }
     ],
     "security": {
