@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ClipboardCheck, FlaskConical, Keyboard, Pause, Play, Square, Target as TargetIcon, Trash2 } from 'lucide-react'
+import { ClipboardCheck, Flag, FlaskConical, Keyboard, Pause, Play, Square, Target as TargetIcon, Trash2 } from 'lucide-react'
 import type { ArmedTest, Controls, Gear, PlayRequest, Project, Protocol, RunSummary, Target, Task, TestRun } from './types'
 import { call, pick, type Guard } from './ipc'
 import { id, seconds, us } from './timing'
@@ -121,11 +121,13 @@ export function TestLab({
   project, projects, target, tasks, runs, active, guard, refresh, play,
   controls, armedTest, playing, stop, deleteTask,
   hotkeyPlayEnabled, onToggleHotkeyPlay, armPlayReason,
+  onMark, markCount, latestMarkedRun, onInspectRunMarkers,
 }: {
   project: Project; projects: Project[]; target?: Target; tasks: Task[]; runs: RunSummary[]
   active: boolean; guard: Guard; refresh: () => Promise<unknown>; play: (request: PlayRequest, armed?: boolean) => Promise<void>
   controls: Controls; armedTest: ArmedTest | null; playing: boolean; stop: () => void; deleteTask: (id: string) => void
   hotkeyPlayEnabled: boolean; onToggleHotkeyPlay: (enabled: boolean) => void; armPlayReason: string
+  onMark: () => void; markCount: number; latestMarkedRun?: RunSummary; onInspectRunMarkers?: (runId: string) => void
 }) {
   const [sharedDefaults, setSharedDefaults] = useSavedState<GlobalTestDefaults>('test-defaults', {
     delay: 3000, captureDelay: 1200, rounds: 5, interval: 5000, protocol: {},
@@ -223,11 +225,11 @@ export function TestLab({
   return <div className="split-page test-lab-page">
     <div className="stack">
       <section className="panel content-panel">
-        <div className="panel-title" title={`F${controls.test_start} 启动 · F${controls.test_stop} 停止`}>
+        <div className="panel-title" title={`F${controls.test_start} 启动 · F${controls.test_mark} 标记问题点 · F${controls.test_stop} 停止`}>
           <TargetIcon size={16} /><h2>打桩执行台</h2>
           <span className="spacer" />
           <span className="mode-pill">{modeLabel}</span>
-          <kbd>F{controls.test_start} / F{controls.test_stop}</kbd>
+          <kbd>F{controls.test_start} / F{controls.test_mark} / F{controls.test_stop}</kbd>
         </div>
         <div className="content">
           <div className="segment">
@@ -262,12 +264,15 @@ export function TestLab({
             </> : <p>任务轮次已完成，可在「伤害与统计」查看汇总。</p>}
           </div>}
 
-          {playing && <Button danger icon={<Square size={14} />} onClick={stop}>停止打桩 · F{controls.test_stop}</Button>}
+          {playing && <div className="row">
+            <Button accent icon={<Flag size={14} />} onClick={onMark}>标记问题点 · F{controls.test_mark}{markCount ? ` (${markCount})` : ''}</Button>
+            <Button danger icon={<Square size={14} />} onClick={stop}>停止打桩 · F{controls.test_stop}</Button>
+          </div>}
           {!playing && <div className="task-ready">
             {hotkeyPlayEnabled ? (
               armedTest ? (
                 <div className="between">
-                  <div className="row armed-state"><Keyboard size={14} />自动监听中 · 切到「{armedTest.target}」随时按 <kbd>F{controls.test_start}</kbd> 启动</div>
+                  <div className="row armed-state"><Keyboard size={14} />自动监听中 · 切到「{armedTest.target}」按 <kbd>F{controls.test_start}</kbd> 启动 · 运行中按 <kbd>F{controls.test_mark}</kbd> 标问题</div>
                 </div>
               ) : (
                 <p className="muted">F{controls.test_start} 监听等待就绪：{armPlayReason || '请选择游戏窗口'}</p>
@@ -279,6 +284,12 @@ export function TestLab({
               </div>
             )}
           </div>}
+          {!playing && latestMarkedRun && (latestMarkedRun.markers?.length ?? 0) > 0 && latestMarkedRun.id && onInspectRunMarkers && (
+            <div className="marker-jump-strip">
+              <span><Flag size={13} />上次打桩标记了 <b>{latestMarkedRun.markers!.length}</b> 处问题点</span>
+              <Button onClick={() => onInspectRunMarkers(latestMarkedRun.id!)}>去排轴排查</Button>
+            </div>
+          )}
         </div>
       </section>
 

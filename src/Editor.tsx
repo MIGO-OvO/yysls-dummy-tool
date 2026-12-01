@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   AlertTriangle, ArrowDown, ArrowRight, ArrowUp, CheckCircle2, ChevronsRight, Clipboard, Clock3,
-  Copy, Crosshair, GripVertical, Hourglass, Keyboard, Play, Plus, Repeat2, RotateCcw, RotateCw,
+  Copy, Crosshair, Flag, GripVertical, Hourglass, Keyboard, Play, Plus, Repeat2, RotateCcw, RotateCw,
   Scissors, Search, ShieldAlert, Swords, Trash2, X, Zap,
 } from 'lucide-react'
-import type { Atom, AxisIssue, Kind, Phase, Project, Step, Telemetry } from './types'
+import type { Atom, AxisIssue, IssueMarker, Kind, Phase, Project, RunSummary, Step, Telemetry } from './types'
+import { formatMarkerOffset, resolveMarkerTarget } from './markers'
 import {
   batchEditGaps, batchEditRows, canBatch, diagnoseAxis, duplicate, editTime, endAt, fromSeconds,
   gapAfter, insert, insertAtGap, link, removeNodes, reorderSequence, rowGapAfter, seconds,
@@ -35,9 +36,16 @@ interface Props {
   canRedo: boolean
   phase: Phase | null
   telemetry: Telemetry
+  markedRuns: RunSummary[]
+  liveMarkers: IssueMarker[]
+  markerFocus: { runId?: string; stepId?: string | null; nonce: number } | null
+  onUpdateRunMarkers: (runId: string, markers: IssueMarker[]) => Promise<void>
 }
 
-export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, phase, telemetry }: Props) {
+export function Editor({
+  project, commit, guard, undo, redo, canUndo, canRedo, phase, telemetry,
+  markedRuns, liveMarkers, markerFocus, onUpdateRunMarkers,
+}: Props) {
   const { nodes } = project.rotation
   const [selected, setSelected] = useState<string[]>(() => nodes.some(n => n.id === 'charge') ? ['charge'] : [])
   const [selectedGaps, setSelectedGaps] = useState<number[]>([])
@@ -72,6 +80,62 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
   const issues = useMemo(() => diagnoseAxis(project), [project])
   const errorCount = issues.filter(i => i.severity === 'error').length
   const warnCount = issues.filter(i => i.severity === 'warn').length
+
+  const [selectedMarkerRunId, setSelectedMarkerRunId] = useState('')
+  const activeMarkerRun = useMemo(
+    () => markedRuns.find(r => r.id === selectedMarkerRunId) ?? markedRuns[0],
+    [markedRuns, selectedMarkerRunId],
+  )
+  const showingLiveMarkers = telemetry.state === 'playing' && liveMarkers.length > 0
+  const activeMarkers = showingLiveMarkers ? liveMarkers : (activeMarkerRun?.markers ?? [])
+  const resolvedMarkers = useMemo(
+    () => activeMarkers.map((marker, idx) => ({
+      marker,
+      order: idx + 1,
+      resolved: resolveMarkerTarget(marker, nodes),
+    })),
+    [activeMarkers, nodes],
+  )
+  const markersByStep = useMemo(() => {
+    const map = new Map<string, typeof resolvedMarkers>()
+    for (const item of resolvedMarkers) {
+      const id = item.resolved.step?.id
+      if (!id) continue
+      const list = map.get(id) ?? []
+      list.push(item)
+      map.set(id, list)
+    }
+    return map
+  }, [resolvedMarkers])
+
+  const focusStep = (stepId: string) => {
+    setSelected([stepId])
+    setSelectedGaps([])
+    setInsertTargetGap(null)
+    window.requestAnimationFrame(() => {
+      listRef.current?.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(stepId)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+  }
+  const canEditMarkers = Boolean(!showingLiveMarkers && activeMarkerRun?.id)
+  const updateRunMarkerList = (next: IssueMarker[]) => {
+    if (!canEditMarkers || !activeMarkerRun?.id) return
+    guard(() => onUpdateRunMarkers(activeMarkerRun.id!, next))
+  }
+  const updateMarkerNote = (markerId: string, note: string) =>
+    updateRunMarkerList(activeMarkers.map(m => m.id === markerId ? { ...m, note } : m))
+  const removeMarker = (markerId: string) =>
+    updateRunMarkerList(activeMarkers.filter(m => m.id !== markerId))
+
+  useEffect(() => {
+    if (!markerFocus) return
+    if (markerFocus.runId) setSelectedMarkerRunId(markerFocus.runId)
+    if (markerFocus.stepId) {
+      focusStep(markerFocus.stepId)
+    } else {
+      setSelected([])
+      setSelectedGaps([])
+    }
+  }, [markerFocus])
 
   const bindings = useMemo(() => ({ ...recordingDefaults, ...project.keymap.bindings }), [project.keymap.bindings])
   const update = (list: Step[]) => commit(withNodes(project, link(list)))
@@ -342,6 +406,17 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
               : warnCount ? <><AlertTriangle size={12} />{warnCount} 项提示</>
               : <><CheckCircle2 size={12} />轴健康</>}
           </button>
+          {activeMarkers.length > 0 && (
+            <button
+              type="button"
+              className="marker-pill"
+              title="查看打桩快捷键标记的问题点"
+              onClick={() => { setSelected([]); setSelectedGaps([]) }}
+            >
+              <Flag size={12} />
+              <span>{activeMarkers.length} 处问题点</span>
+            </button>
+          )}
           <span className="spacer" />
           <Button onClick={() => { setSelected(editableSteps.map(n => n.id)); setSelectedGaps([]) }} disabled={!editableSteps.length}>全选操作</Button>
           <Button onClick={() => { setSelected([]); setSelectedGaps(Array.from({ length: Math.max(0, nodes.length - 1) }, (_, i) => i)) }} disabled={nodes.length < 2}>全选间隔</Button>
@@ -382,6 +457,7 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
               || (phase?.kind === 'play' && phase.state === 'active' && phase.elapsed_us >= nextStep.start_us && phase.elapsed_us <= endAt(nextStep))
             )
             const stepIssues = isNextEditable ? issues.filter(iss => iss.stepId === nextStep.id) : []
+            const stepMarkers = isNextEditable ? (markersByStep.get(nextStep.id) ?? []) : []
             const stepIcon = isNextEditable ? symbols[nextStep.kind] : Crosshair
             const StepIcon = stepIcon
             const dropTargetHere = dragState && dragState.overIndex === i + 1 && dragState.fromIndex !== i + 1
@@ -431,7 +507,7 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
                 <div
                   data-seq-row={i + 1}
                   data-step-id={nextStep.id}
-                  className={`seq-row ${rowTone(nextStep)} ${isRowSelected ? 'selected' : ''} ${isPlayingRow ? 'playing' : ''} ${dragState?.fromIndex === i + 1 ? 'dragging' : ''} ${dropTargetHere ? (dragState.fromIndex < i + 1 ? 'drop-after' : 'drop-before') : ''}`}
+                  className={`seq-row ${rowTone(nextStep)} ${isRowSelected ? 'selected' : ''} ${isPlayingRow ? 'playing' : ''} ${stepMarkers.length > 0 ? 'marked' : ''} ${dragState?.fromIndex === i + 1 ? 'dragging' : ''} ${dropTargetHere ? (dragState.fromIndex < i + 1 ? 'drop-after' : 'drop-before') : ''}`}
                   onClick={e => selectRow(nextStep.id, e)}
                 >
                   <div className="seq-left">
@@ -483,6 +559,15 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
                         )}
                         {!stepIssues.some(iss => iss.severity === 'error') && stepIssues.length > 0 && (
                           <span className="row-flag warn" title={stepIssues.map(x => x.title).join('；')}><AlertTriangle size={12} /></span>
+                        )}
+                        {stepMarkers.length > 0 && (
+                          <span
+                            className="row-flag mark"
+                            title={stepMarkers.map(x => `问题点 #${x.order} @ ${seconds(x.marker.at_us)} s${x.marker.note ? `：${x.marker.note}` : ''}`).join('；')}
+                          >
+                            <Flag size={11} />
+                            {stepMarkers.length > 1 ? `×${stepMarkers.length}` : `${seconds(stepMarkers[0].marker.at_us)}s`}
+                          </span>
                         )}
                       </div>
                       <small>
@@ -636,6 +721,39 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
                   <small>{isMovement(current) ? '移动' : kinds[current.kind]}{current.weapon != null && ` · ${project.build.weapons[current.weapon]}`}</small>
                 </div>
               </div>
+              {(markersByStep.get(current.id)?.length ?? 0) > 0 && (
+                <div className="step-marker-card">
+                  <div className="step-marker-head">
+                    <Flag size={13} />
+                    <strong>关联问题点</strong>
+                    <span className="spacer" />
+                    <button type="button" className="link-btn" onClick={() => { setSelected([]); setSelectedGaps([]) }}>查看全部</button>
+                  </div>
+                  {(markersByStep.get(current.id) ?? []).map(({ marker, order }) => (
+                    <div key={marker.id} className="step-marker-item">
+                      <div className="between">
+                        <code>#{order} · {seconds(marker.at_us)} s</code>
+                        <small>{formatMarkerOffset(marker)}</small>
+                      </div>
+                      {canEditMarkers && (
+                        <div className="row">
+                          <input
+                            key={`${marker.id}:${marker.note}`}
+                            aria-label={`问题点 ${order} 备注`}
+                            placeholder="记录原因，例如：太早/少一段/前摇卡住"
+                            defaultValue={marker.note}
+                            onBlur={e => {
+                              if (e.target.value !== marker.note) updateMarkerNote(marker.id, e.target.value)
+                            }}
+                            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                          />
+                          <Button onClick={() => removeMarker(marker.id)}>已解决</Button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="inspector-section">
                 <Field label="操作名称"><input value={current.label} onChange={e => setNode(n => ({ ...n, label: e.target.value }))} /></Field>
                 {current.kind === 'action' && (
@@ -699,6 +817,61 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
           </>
         ) : (
           <div className="inspector-scroll">
+            {activeMarkers.length > 0 && (
+              <div className="marker-panel">
+                <div className="diag-header">
+                  <strong><Flag size={13} /> 打桩问题点排查</strong>
+                  {canEditMarkers && <button type="button" className="link-btn" onClick={() => updateRunMarkerList([])}>清空</button>}
+                </div>
+                {!showingLiveMarkers && markedRuns.length > 1 && (
+                  <Field label="排查轮次">
+                    <select aria-label="选择标记轮次" value={activeMarkerRun?.id ?? ''} onChange={e => setSelectedMarkerRunId(e.target.value)}>
+                      {markedRuns.map(r => (
+                        <option key={r.id} value={r.id}>
+                          {r.group ?? 'A'} #{r.round + 1} · {r.markers?.length ?? 0} 处 · {r.created_at?.slice(11, 19) ?? ''}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                <p className="muted marker-tip">打桩运行时按 <kbd>F{telemetry.controls.test_mark}</kbd> 标记；考虑反应延迟，可点击「前一步」对比排查。</p>
+                <div className="marker-list">
+                  {resolvedMarkers.map(({ marker, order, resolved }) => (
+                    <div key={marker.id} className="marker-card">
+                      <div className="marker-card-head">
+                        <span className="marker-num">#{order}</span>
+                        <code>{seconds(marker.at_us)} s</code>
+                        <small>{formatMarkerOffset(marker)}</small>
+                      </div>
+                      <div className="marker-card-step">
+                        <b>{resolved.step ? `#${String(resolved.stepIndex).padStart(2, '0')} ${resolved.step.label}` : marker.step_label}</b>
+                        {marker.next_step_label && <small>→ {marker.next_step_label}</small>}
+                      </div>
+                      {canEditMarkers && (
+                        <input
+                          key={`${marker.id}:${marker.note}`}
+                          aria-label={`问题点 #${order} 备注`}
+                          placeholder="备注问题现象，回车保存"
+                          defaultValue={marker.note}
+                          onBlur={e => {
+                            if (e.target.value !== marker.note) updateMarkerNote(marker.id, e.target.value)
+                          }}
+                          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                        />
+                      )}
+                      <div className="row">
+                        {resolved.step && <Button onClick={() => focusStep(resolved.step!.id)}>定位此步</Button>}
+                        {resolved.prevStep && <Button onClick={() => focusStep(resolved.prevStep!.id)}>前一步</Button>}
+                        {resolved.gapIndex !== undefined && (
+                          <Button onClick={() => { setSelected([]); setSelectedGaps([resolved.gapIndex!]) }}>看间隔</Button>
+                        )}
+                        {canEditMarkers && <Button onClick={() => removeMarker(marker.id)}>已解决</Button>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="diag-header">
               <strong>实时排轴检查</strong>
               <span className="muted">{issues.length ? `发现 ${issues.length} 项` : '全部通过'}</span>
@@ -770,6 +943,21 @@ export function Editor({ project, commit, guard, undo, redo, canUndo, canRedo, p
                   >{n.label}</button>
                 </div>
               })}
+              {resolvedMarkers.map(({ marker, order, resolved }) => (
+                <button
+                  key={marker.id}
+                  type="button"
+                  className="timeline-marker"
+                  style={{ left: `${Math.min(100, Math.max(0, 100 * marker.at_us / (duration || 1)))}%` }}
+                  title={`问题点 #${order} · ${seconds(marker.at_us)} s · ${resolved.step?.label ?? marker.step_label}${marker.note ? ` (${marker.note})` : ''}`}
+                  onClick={() => {
+                    if (resolved.step) focusStep(resolved.step.id)
+                    else if (resolved.gapIndex !== undefined) { setSelected([]); setSelectedGaps([resolved.gapIndex]) }
+                  }}
+                >
+                  <span>#{order}</span>
+                </button>
+              ))}
               {phase?.kind === 'play' && phase.state === 'active' && <strong className="playhead" style={{ left: Math.min(100, 100 * phase.elapsed_us / (duration || 1)) + '%' }} />}
             </div>
           </div>

@@ -42,7 +42,7 @@ try {
       runs: read('runs', []),
       images: read('images', []),
       workspace: read('workspace', {}),
-      controls: read('controls', { record: 8, stop: 9, test_start: 10, test_stop: 11 }),
+      controls: read('controls', { record: 8, stop: 9, test_start: 10, test_stop: 11, test_mark: 7 }),
       hud: read('hud', { enabled: false, anchor: 'top-right' }),
       recordingEdits: read('recordingEdits', {}),
       warning: '',
@@ -83,6 +83,8 @@ try {
       current_label: null,
       step_index: 0,
       total_steps: 6,
+      mark_count: 0,
+      last_mark: null,
       armed_weapon: mock.armed_weapon,
       armed_project: mock.armed_test?.project ?? null,
       target_title: mock.armed_test?.target ?? null,
@@ -215,7 +217,7 @@ try {
       metadata: { currentWindow: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++uid, fn); return uid },
       async invoke(cmd, args = {}) {
-        if (cmd === 'plugin:app|version') return '0.1.8'
+        if (cmd === 'plugin:app|version') return '0.1.9'
         if (cmd === 'check_update') {
           mock.updateChecks = (mock.updateChecks ?? 0) + 1
           const mode = mock.updateMode ?? 'current'
@@ -389,12 +391,27 @@ try {
           const task = mock.tasks.find(t => t.id === args.request.task_id)
           const runId = 'test-run-' + (mock.runs.length + 1)
           const image = addShot(args.request.target.title, runId)
+          const chargeNode = args.request.variant.project.rotation.nodes.find(n => n.id === 'charge')
+            ?? args.request.variant.project.rotation.nodes[1]
+          const sampleMarker = chargeNode ? [{
+            id: 'mk-1',
+            at_us: chargeNode.start_us + 50_000,
+            step_id: chargeNode.id,
+            step_index: 1,
+            step_label: chargeNode.label,
+            step_start_us: chargeNode.start_us,
+            step_end_us: chargeNode.start_us + chargeNode.duration_us,
+            next_step_id: null,
+            next_step_label: null,
+            note: '',
+          }] : []
           const runSummary = {
             id: runId,
             task_id: task?.id ?? null,
             round: mock.runs.filter(r => r.task_id === (task?.id ?? null)).length,
             group: task?.b && mock.runs.length % 2 === 1 ? 'B' : 'A',
             created_at: new Date().toISOString(),
+            project_id: args.request.variant.project.id,
             project_name: args.request.variant.project.name,
             build_name: args.request.variant.project.build.name,
             gear_name: args.request.variant.gear.name,
@@ -406,11 +423,23 @@ try {
               timing_note: '', image_id: image.id, ocr: imageRead(whole), observation: '', exclusion: '', include_outside_tolerance: false,
             },
             exclusion: '',
+            markers: sampleMarker,
           }
           mock.runs.unshift(runSummary)
           persist('runs')
-          setTimeout(() => { emit('telemetry', makeTelemetry()); emit('operation', { kind: 'play', id: runId, image_id: image.id }) }, 150)
+          setTimeout(() => { emit('telemetry', makeTelemetry()); emit('operation', { kind: 'play', id: runId, image_id: image.id, marker_count: sampleMarker.length }) }, 150)
           return null
+        }
+        if (cmd === 'mark_play_issue') {
+          return null
+        }
+        if (cmd === 'update_run_markers') {
+          const r = mock.runs.find(item => item.id === args.id)
+          if (r) {
+            r.markers = cloned(args.markers)
+            persist('runs')
+          }
+          return r
         }
         if (cmd === 'delete_run') {
           mock.runs = mock.runs.filter(r => r.id !== args.id)
@@ -478,7 +507,7 @@ try {
   const checkUpdate = updateDialog.getByRole('button', { name: '检查更新' })
   await page.waitForFunction(() => window.__wbqa.updateChecks >= 1)
   await updateButton.click()
-  await updateDialog.getByText('当前版本 v0.1.8').waitFor()
+  await updateDialog.getByText('当前版本 v0.1.9').waitFor()
   await page.evaluate(() => { window.__wbqa.updateMode = 'newer' })
   await checkUpdate.click()
   await updateDialog.getByText('发现 v0.1.10。安装后将重新打开程序。').waitFor()
@@ -550,8 +579,12 @@ try {
             state: 'playing', active_kind: 'play', phase_state: 'active',
             elapsed_us: 1_700_000, total_us: 4_000_000, count: 12,
             current_label: '焚此心', step_index: 5, total_steps: 6,
+            mark_count: 1,
+            last_mark: {
+              id: 'mk-hud', at_us: 1_650_000, step_id: 'charge', step_index: 5, step_label: '焚此心', note: '',
+            },
             armed_weapon: null, armed_project: null, target_title: '燕云十六声',
-            controls: { record: 8, stop: 9, test_start: 10, test_stop: 11 },
+            controls: { record: 8, stop: 9, test_start: 10, test_stop: 11, test_mark: 7 },
           }
         }
         return null
@@ -559,13 +592,15 @@ try {
     }
   })
   await hudPage.goto(`http://127.0.0.1:${port}/?hud=1`)
-  await hudPage.getByText('打桩 · 焚此心').waitFor()
+  await hudPage.getByText('已标记问题点 #1').waitFor()
+  await hudPage.getByText('F7标 / F11停').waitFor()
   await hudPage.screenshot({ path: output + '/hud.png' })
   await hudPage.close()
 
   // Test 键位流派 page
   const rail = page.locator('.side-rail')
   await rail.getByRole('button', { name: '键位流派' }).click()
+  assert.equal(await page.getByLabel('标记问题点 F 键', { exact: true }).inputValue(), '7')
   await page.getByRole('button', { name: '惯用侧键', exact: true }).click()
   assert.equal(await page.getByRole('textbox', { name: '重击', exact: true }).inputValue(), 'Mouse5')
   assert.equal(await page.getByRole('textbox', { name: '奇术 5', exact: true }).inputValue(), 'Ctrl + 1')
@@ -629,6 +664,20 @@ try {
   await page.waitForFunction(() => window.__wbqa.lastWrittenFile?.text?.includes('1234567'))
   await page.waitForTimeout(200)
   await page.screenshot({ path: output + '/stats.png' })
+
+  // Inspect recorded issue marker from stats -> edit note -> jump to Editor
+  await page.getByRole('button', { name: '1 处' }).click()
+  const markerDialog = page.getByRole('dialog', { name: '打桩问题点记录' })
+  await markerDialog.waitFor()
+  const markerNote = markerDialog.getByLabel('问题点 #1 备注', { exact: true })
+  await markerNote.fill('此处衔接偏慢')
+  await markerNote.press('Enter')
+  await page.waitForFunction(() => window.__wbqa.runs[0]?.markers?.[0]?.note === '此处衔接偏慢')
+  await markerDialog.getByRole('button', { name: '定位到排轴' }).click()
+  await page.locator('[data-testid="sequence-table"]').waitFor()
+  await page.locator('.marker-pill', { hasText: '1 处问题点' }).waitFor()
+  await page.locator('.timeline-marker').waitFor()
+  await page.locator('.marker-panel').getByText('打桩问题点排查').waitFor()
 
   // Long axis test (40+ rows)
   await page.evaluate(() => {

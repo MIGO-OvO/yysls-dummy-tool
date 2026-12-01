@@ -58,7 +58,19 @@ export interface Project {
   rotation: Rotation
 }
 export interface Target { hwnd: number; pid: number; title: string }
-export interface Controls { record: number; stop: number; test_start: number; test_stop: number }
+export interface Controls { record: number; stop: number; test_start: number; test_stop: number; test_mark: number }
+export interface IssueMarker {
+  id: string
+  at_us: number
+  step_id?: string | null
+  step_index: number
+  step_label: string
+  step_start_us?: number | null
+  step_end_us?: number | null
+  next_step_id?: string | null
+  next_step_label?: string | null
+  note: string
+}
 export interface ArmedTest { project: string; target: string }
 export type MovementMode = 'off' | 'attach' | 'full'
 export type MashKeep = 'last' | 'first'
@@ -150,6 +162,7 @@ export interface Settlement {
 export interface TestRun {
   id: string; schema_version: number; created_at: string; updated_at: string; task_id: string | null; round: number; group: string
   target: Target; snapshot: Variant; protocol: Protocol; plan: { duration_us: number; events: Atom[] }; report: Report; settlement: Settlement | null
+  markers?: IssueMarker[]
 }
 export type HudAnchor = 'top-right' | 'top-left' | 'top-center' | 'bottom-right'
 export interface HudConfig { enabled: boolean; anchor: HudAnchor }
@@ -172,6 +185,8 @@ export interface Telemetry {
   current_label: string | null
   step_index: number
   total_steps: number
+  mark_count: number
+  last_mark: IssueMarker | null
   armed_weapon: string | null
   armed_project: string | null
   target_title: string | null
@@ -183,6 +198,7 @@ export interface RunSummary {
   round: number
   group?: string
   created_at?: string
+  project_id?: string
   project_name?: string
   build_name?: string
   gear_name?: string
@@ -191,6 +207,7 @@ export interface RunSummary {
   metrics?: Metrics
   settlement?: Settlement | null
   exclusion?: string
+  markers?: IssueMarker[]
 }
 export interface AxisIssue {
   id: string
@@ -208,4 +225,4 @@ export interface Boot {
   workspace: Record<string, unknown>
 }
 export interface Phase { kind: 'record' | 'play' | 'image'; state: 'countdown' | 'active' | 'capture'; elapsed_us: number; count: number }
-export interface Completion { kind: Phase['kind']; id?: string; error?: string; image_id?: string | null; capture_error?: string | null }
+export interface Completion { kind: Phase['kind']; id?: string; error?: string; image_id?: string | null; capture_error?: string | null; marker_count?: number }

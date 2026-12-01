@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { BarChart3, Camera, Check, Copy, Crop, Download, Edit3, Images, ScanLine, Trash2, Upload } from 'lucide-react'
-import type { Evidence, ImageInfo, ImageSummary, Region, RunSummary, Settlement, Task } from './types'
+import { BarChart3, Camera, Check, Copy, Crop, Download, Edit3, Flag, Images, ScanLine, Trash2, Upload } from 'lucide-react'
+import type { Evidence, ImageInfo, ImageSummary, IssueMarker, Region, RunSummary, Settlement, Task } from './types'
+import { formatMarkerOffset } from './markers'
 import { call, download, pick, type Guard } from './ipc'
 import { Button, ConfirmDialog, Empty, Field, IconButton, NumberField, fmt, stamp } from './ui'
-import { fromSeconds, toSeconds } from './timing'
+import { fromSeconds, seconds, toSeconds } from './timing'
 import { useSavedState } from './workspace'
 
 type Refresh = () => Promise<unknown>
@@ -22,17 +23,20 @@ function groupStats(runs: RunSummary[], group: string) {
 
 export function Screenshots({
   images, selected, select, targetUI, hasTarget, active, capture, refresh, guard,
-  runs, tasks, deleteImage, deleteRun,
+  runs, tasks, deleteImage, deleteRun, onUpdateRunMarkers, onJumpToMarker,
 }: {
   images: ImageSummary[]; selected: string; select: (id: string) => void; targetUI: ReactNode
   hasTarget: boolean; active: boolean; capture: (delayMs: number) => void; refresh: Refresh; guard: Guard
   runs: RunSummary[]; tasks: Task[]; deleteImage: (id: string) => void; deleteRun: (id: string) => void
+  onUpdateRunMarkers: (runId: string, markers: IssueMarker[]) => Promise<void>
+  onJumpToMarker: (projectId: string | undefined, runId: string, stepId?: string | null) => void
 }) {
   const [subView, setSubView] = useSavedState<'shots' | 'stats'>('results-subview', 'shots')
   const [taskFilter, setTaskFilter] = useSavedState('results-task-filter', '')
   const [deletingShot, setDeletingShot] = useState<ImageSummary | null>(null)
   const [deletingRun, setDeletingRun] = useState<RunSummary | null>(null)
   const [editingRun, setEditingRun] = useState<RunSummary | null>(null)
+  const [inspectMarkersRunId, setInspectMarkersRunId] = useState<string | null>(null)
 
   const item = images.find(image => image.info.id === selected) ?? images[0]
   const [delay, setDelay] = useSavedState('screenshot-delay', 3000)
@@ -180,13 +184,23 @@ export function Screenshots({
                         <td><strong className="dps-cell">{fmt(r.settlement?.dps)}</strong></td>
                         <td>{r.metrics ? `${r.metrics.p50_us} / ${r.metrics.p95_us} / ${r.metrics.max_us} / ${r.metrics.drift_us} µs` : '—'}</td>
                         <td>
-                          <span className={`shot-badge ${!r.exclusion ? 'ok' : 'bad'}`}>
-                            {r.exclusion ? r.exclusion : '已纳入'}
-                          </span>
+                          <div className="row">
+                            <span className={`shot-badge ${!r.exclusion ? 'ok' : 'bad'}`}>
+                              {r.exclusion ? r.exclusion : '已纳入'}
+                            </span>
+                            {(r.markers?.length ?? 0) > 0 && r.id && (
+                              <button type="button" className="marker-pill compact" onClick={() => setInspectMarkersRunId(r.id!)}>
+                                <Flag size={11} />{r.markers!.length} 处
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <div className="row">
                             {r.id && <IconButton label="录入或修改结算" onClick={() => setEditingRun(r)}><Edit3 size={13} /></IconButton>}
+                            {(r.markers?.length ?? 0) > 0 && r.id && (
+                              <IconButton label="查看问题点" onClick={() => setInspectMarkersRunId(r.id!)}><Flag size={13} /></IconButton>
+                            )}
                             {r.settlement?.image_id && (
                               <IconButton label="查看结算截图" onClick={() => { select(r.settlement!.image_id!); setSubView('shots') }}>
                                 <Camera size={13} />
@@ -229,6 +243,75 @@ export function Screenshots({
         })}
       />
     )}
+    {(() => {
+      const inspectRun = inspectMarkersRunId ? runs.find(r => r.id === inspectMarkersRunId) : undefined
+      return inspectRun && inspectRun.id ? (
+        <MarkersDialog
+          run={inspectRun}
+          onCancel={() => setInspectMarkersRunId(null)}
+          onUpdate={markers => guard(async () => {
+            await onUpdateRunMarkers(inspectRun.id!, markers)
+            if (markers.length === 0) setInspectMarkersRunId(null)
+          })}
+          onJump={stepId => {
+            setInspectMarkersRunId(null)
+            onJumpToMarker(inspectRun.project_id, inspectRun.id!, stepId)
+          }}
+        />
+      ) : null
+    })()}
+  </div>
+}
+
+function MarkersDialog({ run, onCancel, onUpdate, onJump }: {
+  run: RunSummary; onCancel: () => void; onUpdate: (markers: IssueMarker[]) => void; onJump: (stepId?: string | null) => void
+}) {
+  const markers = run.markers ?? []
+  return <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onCancel() }}>
+    <div className="dialog markers-dialog" role="dialog" aria-modal aria-label="打桩问题点记录">
+      <div className="panel-title">
+        <Flag size={16} />
+        <h2>问题点记录 · {run.group ?? 'A'} #{run.round + 1}</h2>
+        <span className="spacer" />
+        <Button onClick={() => onJump(null)}>定位到排轴</Button>
+      </div>
+      <div className="content">
+        <div className="marker-dialog-list">
+          {markers.map((marker, idx) => (
+            <div key={marker.id} className="marker-card">
+              <div className="marker-card-head">
+                <span className="marker-num">#{idx + 1}</span>
+                <code>{seconds(marker.at_us)} s</code>
+                <small>{formatMarkerOffset(marker)}</small>
+                <span className="spacer" />
+                {marker.step_id && <Button onClick={() => onJump(marker.step_id)}>定位此步</Button>}
+                <Button onClick={() => onUpdate(markers.filter(m => m.id !== marker.id))}>已解决</Button>
+              </div>
+              <div className="marker-card-step">
+                <b>{marker.step_index > 0 ? `#${String(marker.step_index).padStart(2, '0')} ${marker.step_label}` : marker.step_label}</b>
+                {marker.next_step_label && <small>→ {marker.next_step_label}</small>}
+              </div>
+              <input
+                key={`${marker.id}:${marker.note}`}
+                aria-label={`问题点 #${idx + 1} 备注`}
+                placeholder="填写排查备注，回车保存"
+                defaultValue={marker.note}
+                onBlur={e => {
+                  if (e.target.value !== marker.note) {
+                    onUpdate(markers.map(m => m.id === marker.id ? { ...m, note: e.target.value } : m))
+                  }
+                }}
+                onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="row end">
+          {markers.length > 0 && <Button danger onClick={() => onUpdate([])}>清空全部</Button>}
+          <Button primary onClick={onCancel}>关闭</Button>
+        </div>
+      </div>
+    </div>
   </div>
 }
 

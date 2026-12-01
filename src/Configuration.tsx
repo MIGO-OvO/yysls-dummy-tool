@@ -136,6 +136,7 @@ export function Configuration({ project, commit, setKeymap, controls, saveContro
           <NumberField label="停止录制 F 键" value={controls.stop} min={1} max={24} onValue={n => saveControls({ ...controls, stop: n })} />
           <NumberField label="启动打桩 F 键" value={controls.test_start} min={1} max={24} onValue={n => saveControls({ ...controls, test_start: n })} />
           <NumberField label="停止打桩 F 键" value={controls.test_stop} min={1} max={24} onValue={n => saveControls({ ...controls, test_stop: n })} />
+          <NumberField label="标记问题点 F 键" value={controls.test_mark} min={1} max={24} onValue={n => saveControls({ ...controls, test_mark: n })} />
         </div>{controlsPending && controlError ? <p className="inline-error" role="alert">快捷键待应用。{controlError}</p>
           : controlsPending && busy && <p className="muted">本轮结束后应用快捷键</p>}</div>
       </section>

@@ -543,6 +543,7 @@ fn test_run(p: Project, dps: f64, round: u32) -> TestRun {
             metrics: Default::default(),
         },
         settlement: Some(settled(dps)),
+        markers: vec![],
     }
 }
 #[test]
@@ -968,4 +969,47 @@ fn side_buttons_and_recording_support_arts_5_to_8_without_version_requirement() 
             .collect::<Vec<_>>(),
         ["K162", "K49", "K162", "K50"]
     );
+}
+
+#[test]
+fn issue_markers_persist_update_and_export_in_csv() {
+    let (file, db) = setup();
+    let mut run = test_run(presets().remove(0), 12_000., 0);
+    run.markers = vec![IssueMarker {
+        id: "mk-1".into(),
+        at_us: 1_250_000,
+        step_id: Some("charge".into()),
+        step_index: 4,
+        step_label: "焚此心".into(),
+        step_start_us: Some(1_100_000),
+        step_end_us: Some(2_050_000),
+        next_step_id: Some("slash".into()),
+        next_step_label: Some("斩雪".into()),
+        note: "切武太早".into(),
+    }];
+    db.insert("run", &run.id, &run).unwrap();
+
+    // Legacy JSON without `markers` deserializes to empty Vec
+    let mut legacy_val = serde_json::to_value(&run).unwrap();
+    legacy_val.as_object_mut().unwrap().remove("markers");
+    let legacy_run: TestRun = serde_json::from_value(legacy_val).unwrap();
+    assert!(legacy_run.markers.is_empty());
+
+    let updated = db
+        .update_run_markers(
+            &run.id,
+            vec![IssueMarker {
+                note: "确认间隔不足".into(),
+                ..run.markers[0].clone()
+            }],
+        )
+        .unwrap();
+    assert_eq!(updated.markers[0].note, "确认间隔不足");
+
+    let table = csv(&[updated]);
+    assert!(table.contains("问题点标记"));
+    assert!(table.contains("1.250s #04焚此心 (确认间隔不足)"));
+
+    drop(db);
+    fs::remove_file(file).unwrap();
 }

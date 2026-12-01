@@ -30,6 +30,7 @@ pub struct Controls {
     pub stop: u32,
     pub test_start: u32,
     pub test_stop: u32,
+    pub test_mark: u32,
 }
 impl Default for Controls {
     fn default() -> Self {
@@ -38,6 +39,7 @@ impl Default for Controls {
             stop: 9,
             test_start: 10,
             test_stop: 11,
+            test_mark: 7,
         }
     }
 }
@@ -45,6 +47,7 @@ impl Controls {
     fn from_storage(value: Value) -> Result<Self> {
         let missing_start = value.get("test_start").is_none();
         let missing_stop = value.get("test_stop").is_none();
+        let missing_mark = value.get("test_mark").is_none();
         let mut controls: Self = serde_json::from_value(value).map_err(err)?;
         let mut used = vec![controls.record, controls.stop];
         if !missing_start {
@@ -53,8 +56,11 @@ impl Controls {
         if !missing_stop {
             used.push(controls.test_stop);
         }
+        if !missing_mark {
+            used.push(controls.test_mark);
+        }
         let mut choose = |preferred| {
-            let key = [preferred, 10, 11, 7, 6, 13]
+            let key = [preferred, 10, 11, 7, 6, 5, 13, 14]
                 .into_iter()
                 .find(|key| !used.contains(key))
                 .unwrap();
@@ -67,17 +73,26 @@ impl Controls {
         if missing_stop {
             controls.test_stop = choose(11);
         }
+        if missing_mark {
+            controls.test_mark = choose(7);
+        }
         controls.shortcuts()?;
         Ok(controls)
     }
 
-    fn numbers(&self) -> [u32; 4] {
-        [self.record, self.stop, self.test_start, self.test_stop]
+    fn numbers(&self) -> [u32; 5] {
+        [
+            self.record,
+            self.stop,
+            self.test_start,
+            self.test_stop,
+            self.test_mark,
+        ]
     }
-    fn codes(&self) -> [u32; 4] {
+    fn codes(&self) -> [u32; 5] {
         self.numbers().map(|n| 111 + n)
     }
-    fn shortcuts(&self) -> Result<[Shortcut; 4]> {
+    fn shortcuts(&self) -> Result<[Shortcut; 5]> {
         let keys = self.numbers();
         if keys.into_iter().any(|n| !(1..=24).contains(&n))
             || keys
@@ -86,11 +101,11 @@ impl Controls {
                 .len()
                 != keys.len()
         {
-            return Err("录制和打桩的四个快捷键须使用不同的 F1–F24 键".into());
+            return Err("录制和打桩的五个快捷键须使用不同的 F1–F24 键".into());
         }
-        let [record, stop, test_start, test_stop] =
+        let [record, stop, test_start, test_stop, test_mark] =
             keys.map(|n| format!("F{n}").parse().map_err(err));
-        Ok([record?, stop?, test_start?, test_stop?])
+        Ok([record?, stop?, test_start?, test_stop?, test_mark?])
     }
     fn validate(&self, p: &Project) -> Result<()> {
         fn contains_key(step: &Step, code: &str) -> bool {
@@ -139,10 +154,60 @@ pub struct Telemetry {
     pub current_label: Option<String>,
     pub step_index: usize,
     pub total_steps: usize,
+    pub mark_count: usize,
+    pub last_mark: Option<IssueMarker>,
     pub armed_weapon: Option<String>,
     pub armed_project: Option<String>,
     pub target_title: Option<String>,
     pub controls: Controls,
+}
+
+#[derive(Clone, Debug)]
+struct ActiveStep {
+    id: String,
+    start_us: i64,
+    end_us: i64,
+    label: String,
+}
+
+fn build_issue_marker(at_us: i64, steps: &[ActiveStep]) -> IssueMarker {
+    let idx = steps
+        .iter()
+        .rposition(|s| at_us >= s.start_us && at_us <= s.end_us)
+        .or_else(|| steps.iter().rposition(|s| at_us >= s.start_us));
+    match idx {
+        Some(i) => {
+            let s = &steps[i];
+            let next = steps.get(i + 1);
+            IssueMarker {
+                id: id(),
+                at_us,
+                step_id: Some(s.id.clone()),
+                step_index: i + 1,
+                step_label: s.label.clone(),
+                step_start_us: Some(s.start_us),
+                step_end_us: Some(s.end_us),
+                next_step_id: next.map(|n| n.id.clone()),
+                next_step_label: next.map(|n| n.label.clone()),
+                note: String::new(),
+            }
+        }
+        None => {
+            let first = steps.first();
+            IssueMarker {
+                id: id(),
+                at_us,
+                step_id: None,
+                step_index: 0,
+                step_label: "起手前".into(),
+                step_start_us: None,
+                step_end_us: None,
+                next_step_id: first.map(|n| n.id.clone()),
+                next_step_label: first.map(|n| n.label.clone()),
+                note: String::new(),
+            }
+        }
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -186,7 +251,9 @@ struct Runtime {
     active_total_us: i64,
     active_count: usize,
     active_target: Option<Target>,
-    active_steps: Vec<(i64, i64, String)>,
+    active_steps: Vec<ActiveStep>,
+    active_play_origin: Option<std::time::Instant>,
+    active_markers: Vec<IssueMarker>,
     updating: bool,
     armed: Option<RecordRequest>,
     armed_play: Option<PreparedPlay>,
@@ -225,15 +292,15 @@ impl Runtime {
             let idx = self
                 .active_steps
                 .iter()
-                .position(|(s, e, _)| self.active_elapsed_us >= *s && self.active_elapsed_us <= *e)
+                .position(|s| self.active_elapsed_us >= s.start_us && self.active_elapsed_us <= s.end_us)
                 .or_else(|| {
                     self.active_steps
                         .iter()
-                        .rposition(|(s, _, _)| self.active_elapsed_us >= *s)
+                        .rposition(|s| self.active_elapsed_us >= s.start_us)
                 });
             match idx {
-                Some(i) => (Some(self.active_steps[i].2.clone()), i + 1),
-                None => (Some(self.active_steps[0].2.clone()), 0),
+                Some(i) => (Some(self.active_steps[i].label.clone()), i + 1),
+                None => (Some(self.active_steps[0].label.clone()), 0),
             }
         } else {
             (None, 0)
@@ -248,6 +315,8 @@ impl Runtime {
             current_label,
             step_index,
             total_steps,
+            mark_count: self.active_markers.len(),
+            last_mark: self.active_markers.last().cloned(),
             armed_weapon: self
                 .armed
                 .as_ref()
@@ -307,7 +376,13 @@ fn phase(app: &AppHandle, kind: &'static str, state_name: &'static str, elapsed_
     );
     emit_telemetry(app);
 }
-fn done(app: &AppHandle, kind: &str, result: Result<String>, capture: Option<Result<String>>) {
+fn done(
+    app: &AppHandle,
+    kind: &str,
+    result: Result<String>,
+    capture: Option<Result<String>>,
+    marker_count: Option<usize>,
+) {
     {
         let state = app.state::<AppState>();
         let mut rt = state.runtime.lock().unwrap();
@@ -318,6 +393,8 @@ fn done(app: &AppHandle, kind: &str, result: Result<String>, capture: Option<Res
         rt.active_count = 0;
         rt.active_target = None;
         rt.active_steps.clear();
+        rt.active_play_origin = None;
+        rt.active_markers.clear();
         sync_hud(app, &rt, None);
     }
     emit_telemetry(app);
@@ -327,7 +404,9 @@ fn done(app: &AppHandle, kind: &str, result: Result<String>, capture: Option<Res
         None => (None, None),
     };
     let payload = match result {
-        Ok(id) => json!({"kind":kind,"id":id,"image_id":image_id,"capture_error":capture_error}),
+        Ok(id) => {
+            json!({"kind":kind,"id":id,"image_id":image_id,"capture_error":capture_error,"marker_count":marker_count})
+        }
         Err(error) => json!({"kind":kind,"error":error}),
     };
     let _ = app.emit("operation", payload);
@@ -408,6 +487,7 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
                 "round": r.round,
                 "group": r.group,
                 "created_at": r.created_at,
+                "project_id": r.snapshot.project.id,
                 "project_name": r.snapshot.project.name,
                 "build_name": r.snapshot.project.build.name,
                 "gear_name": r.snapshot.gear.name,
@@ -416,6 +496,7 @@ fn bootstrap(state: State<AppState>) -> Result<Value> {
                 "metrics": r.report.metrics,
                 "settlement": r.settlement,
                 "exclusion": r.exclusion(),
+                "markers": r.markers,
             })
         })
         .collect();
@@ -686,7 +767,7 @@ fn begin_record(app: &AppHandle, request: Option<RecordRequest>) -> Result<()> {
             )?;
             Ok(record.id)
         })();
-        done(&app, "record", result, None);
+        done(&app, "record", result, None, None);
     });
     Ok(())
 }
@@ -957,11 +1038,62 @@ fn start_play(app: AppHandle, state: State<AppState>, request: PlayRequest) -> R
     let play = prepare_play(&state, &rt, request)?;
     launch_play(app, &mut rt, play)
 }
+fn record_play_marker_locked(rt: &mut Runtime) -> Result<Option<IssueMarker>> {
+    if rt.active.as_ref().map(|v| v.0) != Some("play")
+        || rt.active_phase != Some(("play", "active"))
+    {
+        return Err("仅在打桩执行过程中可标记问题点".into());
+    }
+    let at_us = rt
+        .active_play_origin
+        .map(|o| o.elapsed().as_micros() as i64)
+        .unwrap_or(rt.active_elapsed_us)
+        .clamp(0, rt.active_total_us);
+    if rt
+        .active_markers
+        .last()
+        .is_some_and(|m| (at_us - m.at_us).abs() < 250_000)
+    {
+        return Ok(None);
+    }
+    if rt.active_markers.len() >= 200 {
+        return Err("单轮最多标记 200 处问题点".into());
+    }
+    let marker = build_issue_marker(at_us, &rt.active_steps);
+    rt.active_markers.push(marker.clone());
+    Ok(Some(marker))
+}
+#[tauri::command]
+fn mark_play_issue(app: AppHandle, state: State<AppState>) -> Result<Option<IssueMarker>> {
+    let marker = {
+        let mut rt = state.runtime.lock().map_err(err)?;
+        record_play_marker_locked(&mut rt)?
+    };
+    if let Some(m) = &marker {
+        let _ = app.emit("marker", m);
+        emit_telemetry(&app);
+    }
+    Ok(marker)
+}
+#[tauri::command]
+fn update_run_markers(
+    state: State<AppState>,
+    id: String,
+    markers: Vec<IssueMarker>,
+) -> Result<TestRun> {
+    state
+        .db
+        .lock()
+        .map_err(err)?
+        .update_run_markers(&id, markers)
+}
 fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<()> {
     let cancel = begin(rt, "play")?;
     rt.armed_play = None;
     rt.active_target = Some(play.target.clone());
     rt.active_total_us = play.plan.duration_us;
+    rt.active_play_origin = None;
+    rt.active_markers.clear();
     rt.active_steps = play
         .variant
         .project
@@ -969,7 +1101,12 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
         .nodes
         .iter()
         .filter(|n| !matches!(n.kind, Kind::Start | Kind::End))
-        .map(|n| (n.start_us, n.start_us + n.duration_us, n.label.clone()))
+        .map(|n| ActiveStep {
+            id: n.id.clone(),
+            start_us: n.start_us,
+            end_us: n.start_us + n.duration_us,
+            label: n.label.clone(),
+        })
         .collect();
     sync_hud(&app, rt, None);
     let PreparedPlay {
@@ -989,12 +1126,16 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
         phase(&app, "play", "countdown", delay_ms as i64 * 1000, 0);
         let run_id = id();
         let mut image = None;
+        let mut marker_count = None;
         let result = (|| -> Result<String> {
             engine::countdown(delay_ms, &cancel)?;
             if !target.focused() {
                 return Err("倒计时结束时目标窗口未在前台".into());
             }
             let created_at = now();
+            if let Ok(mut rt) = app.state::<AppState>().runtime.lock() {
+                rt.active_play_origin = Some(std::time::Instant::now());
+            }
             phase(&app, "play", "active", 0, 0);
             let report = engine::execute(
                 &plan,
@@ -1002,6 +1143,13 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
                 &cancel,
                 |t, n| phase(&app, "play", "active", t, n),
             );
+            let markers = {
+                let state = app.state::<AppState>();
+                let mut rt = state.runtime.lock().map_err(err)?;
+                rt.active_play_origin = None;
+                std::mem::take(&mut rt.active_markers)
+            };
+            marker_count = Some(markers.len());
             let run = TestRun {
                 id: run_id.clone(),
                 created_at,
@@ -1016,6 +1164,7 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
                 plan,
                 report,
                 settlement: None,
+                markers,
             };
             app.state::<AppState>()
                 .db
@@ -1033,7 +1182,7 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
             }
             Ok(run_id)
         })();
-        done(&app, "play", result, image);
+        done(&app, "play", result, image, marker_count);
     });
     Ok(())
 }
@@ -1071,7 +1220,7 @@ fn capture_image(
                 store_image(&app_clone, &info, &png)?;
                 Ok(info.id)
             })();
-            done(&app_clone, "image", result, None);
+            done(&app_clone, "image", result, None, None);
         });
     }
     emit_telemetry(&app);
@@ -1240,10 +1389,20 @@ pub fn run() {
                     if rt.updating {
                         return;
                     }
-                    let Ok([record, stop, test_start, test_stop]) = rt.controls.shortcuts() else {
+                    let Ok([record, stop, test_start, test_stop, test_mark]) =
+                        rt.controls.shortcuts()
+                    else {
                         return;
                     };
                     if let Some((mode, flag)) = &rt.active {
+                        if *mode == "play" && *shortcut == test_mark {
+                            if let Ok(Some(marker)) = record_play_marker_locked(&mut rt) {
+                                drop(rt);
+                                let _ = app.emit("marker", &marker);
+                                emit_telemetry(app);
+                            }
+                            return;
+                        }
                         let stop_requested = match *mode {
                             "play" => *shortcut == test_stop,
                             "record" => *shortcut == stop || *shortcut == record,
@@ -1353,10 +1512,12 @@ pub fn run() {
             delete_run,
             delete_image,
             update_run_settlement,
+            update_run_markers,
             export_runs_csv,
             arm_play,
             disarm_play,
             start_play,
+            mark_play_issue,
             save_task,
             capture_image,
             import_image,
@@ -1376,12 +1537,53 @@ mod tests {
     #[test]
     fn legacy_record_shortcuts_keep_their_keys_when_test_shortcuts_are_added() {
         let usual = Controls::from_storage(json!({"record":8,"stop":9})).unwrap();
-        assert_eq!(usual.numbers(), [8, 9, 10, 11]);
+        assert_eq!(usual.numbers(), [8, 9, 10, 11, 7]);
+        let four_keys =
+            Controls::from_storage(json!({"record":8,"stop":9,"test_start":10,"test_stop":11}))
+                .unwrap();
+        assert_eq!(four_keys.numbers(), [8, 9, 10, 11, 7]);
         let customized = Controls::from_storage(json!({"record":10,"stop":11})).unwrap();
-        assert_eq!(customized.numbers(), [10, 11, 7, 6]);
+        assert_eq!(customized.numbers(), [10, 11, 7, 6, 5]);
         assert!(
             Controls::from_storage(json!({"record":8,"stop":9,"test_start":8,"test_stop":11}))
                 .is_err()
         );
+        assert!(Controls::from_storage(
+            json!({"record":8,"stop":9,"test_start":10,"test_stop":11,"test_mark":10})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn issue_marker_resolves_active_gap_and_prestart_steps() {
+        let steps = vec![
+            ActiveStep {
+                id: "s1".into(),
+                start_us: 100_000,
+                end_us: 180_000,
+                label: "飞鸿踏雪".into(),
+            },
+            ActiveStep {
+                id: "s2".into(),
+                start_us: 400_000,
+                end_us: 1_200_000,
+                label: "焚此心".into(),
+            },
+        ];
+        let pre = build_issue_marker(50_000, &steps);
+        assert_eq!(pre.step_id, None);
+        assert_eq!(pre.step_index, 0);
+        assert_eq!(pre.step_label, "起手前");
+        assert_eq!(pre.next_step_id.as_deref(), Some("s1"));
+
+        let inside = build_issue_marker(150_000, &steps);
+        assert_eq!(inside.step_id.as_deref(), Some("s1"));
+        assert_eq!(inside.step_index, 1);
+        assert_eq!(inside.next_step_label.as_deref(), Some("焚此心"));
+
+        let gap = build_issue_marker(280_000, &steps);
+        assert_eq!(gap.step_id.as_deref(), Some("s1"));
+        assert_eq!(gap.step_end_us, Some(180_000));
+        assert_eq!(gap.next_step_id.as_deref(), Some("s2"));
     }
 }

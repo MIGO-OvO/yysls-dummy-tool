@@ -16,9 +16,10 @@ import { TelemetryBar } from './TelemetryBar'
 import { HudApp } from './Hud'
 import { call, download, pick, type Guard } from './ipc'
 import type {
-  Boot, Completion, Controls, HudConfig, KeymapConfig, MovementMode, Phase, PlayRequest,
+  Boot, Completion, Controls, HudConfig, IssueMarker, KeymapConfig, MovementMode, Phase, PlayRequest,
   Project, RecordedOp, Recording, RecordingPreview, Target, Telemetry,
 } from './types'
+import { normalizeControls } from './markers'
 import { blank, id } from './timing'
 import { Button, ConfirmDialog, IconButton, PromptDialog } from './ui'
 import { WindowBar } from './WindowBar'
@@ -77,7 +78,8 @@ function App() {
   const [motion, setMotion] = useSavedState('record-motion', false, workspace)
   const [movementMode, setMovementMode] = useSavedState<MovementMode>('record-movement-mode', 'off', workspace)
   const [hotkeyPlayEnabled, setHotkeyPlayEnabled] = useSavedState<boolean>('hotkey-play-enabled', true, workspace)
-  const [controls, setControls] = useSavedState<Controls | undefined>('controls', boot?.controls, workspace)
+  const [savedControls, setControls] = useSavedState<Partial<Controls> | undefined>('controls', boot?.controls, workspace)
+  const controls = boot ? normalizeControls(savedControls, boot.controls) : undefined
   const [controlError, setControlError] = useState('')
   const [armPlayReason, setArmPlayReason] = useState('')
   const [armRetryNonce, setArmRetryNonce] = useState(0)
@@ -88,6 +90,8 @@ function App() {
   const [windows, setWindows] = useState<Target[]>([])
   const [phase, setPhase] = useState<Phase | null>(null)
   const [liveTelemetry, setLiveTelemetry] = useState<Telemetry | null>(null)
+  const [liveMarkers, setLiveMarkers] = useState<IssueMarker[]>([])
+  const [markerFocus, setMarkerFocus] = useState<{ runId?: string; stepId?: string | null; nonce: number } | null>(null)
   const [hud, setHud] = useState<HudConfig>({ enabled: false, anchor: 'top-right' })
   const [countdownEnd, setCountdownEnd] = useState(0)
   const [clock, setClock] = useState(Date.now())
@@ -216,6 +220,9 @@ function App() {
       listen<Phase>('phase', ({ payload }) => {
         if (disposed) return
         setPhase(payload)
+        if (payload.kind === 'play' && payload.state === 'countdown') {
+          setLiveMarkers([])
+        }
         if (payload.state !== 'active') {
           setClock(Date.now())
           setCountdownEnd(Date.now() + payload.elapsed_us / 1000)
@@ -229,9 +236,18 @@ function App() {
           setCountdownEnd(Date.now() + payload.elapsed_us / 1000)
         }
       }),
+      listen<IssueMarker>('marker', ({ payload }) => {
+        if (disposed) return
+        setLiveMarkers(old => {
+          const next = old.some(m => m.id === payload.id) ? old : [...old, payload]
+          notify(`已标记问题点 #${next.length} · ${(payload.at_us / 1_000_000).toFixed(3)} s · ${payload.step_label}`)
+          return next
+        })
+      }),
       listen<Completion>('operation', ({ payload }) => {
         if (disposed) return
         setPhase(null)
+        if (payload.kind === 'play') setLiveMarkers([])
         guard(async () => {
           await refresh()
           if (payload.error) { notify(payload.error, true); return }
@@ -243,7 +259,19 @@ function App() {
           const shot = payload.kind === 'image' ? payload.id : payload.image_id
           if (shot) showShot(shot)
           if (payload.capture_error) notify('结算截图失败。' + payload.capture_error, true)
-          else if (payload.kind === 'play' && !shot) notify('本轮回放已结束')
+          else if (payload.kind === 'play') {
+            if ((payload.marker_count ?? 0) > 0 && payload.id) {
+              setMarkerFocus({ runId: payload.id, stepId: null, nonce: Date.now() })
+              if (!shot) {
+                edit('page', () => 'editor')
+                notify(`本轮回放已结束，记录了 ${payload.marker_count} 处问题点，已定位到排轴排查`)
+              } else {
+                notify(`本轮回放已结束，记录了 ${payload.marker_count} 处问题点，可在「序列排轴」或「伤害统计」排查`)
+              }
+            } else if (!shot) {
+              notify('本轮回放已结束')
+            }
+          }
         })
       }),
     ]
@@ -347,9 +375,10 @@ function App() {
   const pendingControls = !!(boot && controls && (Object.keys(controls) as (keyof Controls)[]).some(key => controls[key] !== boot.controls[key]))
   useEffect(() => {
     if (!pendingControls) { setControlError(''); return }
-    if (active || !project || !controls) return
+    if (active || !project || !controls || !boot) return
     saves.schedule('controls', async () => {
-      if (workspaceRef.current.controls !== controls) return
+      const latest = normalizeControls(workspaceRef.current.controls as Partial<Controls> | undefined, boot.controls)
+      if ((Object.keys(controls) as (keyof Controls)[]).some(key => latest[key] !== controls[key])) return
       try {
         const candidate = edited.current.get(project.id) ?? project
         const warning = await call<string>('set_controls', {
@@ -361,7 +390,7 @@ function App() {
         setControlError('')
       } catch (error) { setControlError(String(error)) }
     })
-  }, [active, controls, pendingControls, project, saves])
+  }, [active, boot, controls, pendingControls, project, saves])
 
   const flushInput = useCallback(async () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -410,6 +439,8 @@ function App() {
     current_label: null,
     step_index: 0,
     total_steps: project.rotation.nodes.length - 2,
+    mark_count: liveMarkers.length,
+    last_mark: liveMarkers.at(-1) ?? null,
     armed_weapon: boot.armed_weapon,
     armed_project: boot.armed_test?.project ?? null,
     target_title: boot.armed_test?.target ?? target?.title ?? null,
@@ -435,6 +466,25 @@ function App() {
     }
   }
   const stop = () => guard(() => call<void>('stop'))
+  const markPlayIssue = () => guard(async () => {
+    const marker = await call<IssueMarker | null>('mark_play_issue')
+    if (marker) {
+      setLiveMarkers(old => old.some(m => m.id === marker.id) ? old : [...old, marker])
+    }
+  })
+  const updateRunMarkers = async (runId: string, markers: IssueMarker[]) => {
+    await call('update_run_markers', { id: runId, markers })
+    await refresh()
+  }
+  const jumpToMarker = (runProjectId: string | undefined, runId: string, stepId?: string | null) => {
+    const targetProject = runProjectId ? catalog.find(p => p.id === runProjectId) : undefined
+    if (targetProject && targetProject.id !== project.id) {
+      chooseProject(targetProject)
+    }
+    setMarkerFocus({ runId, stepId: stepId ?? null, nonce: Date.now() })
+    setPage('editor')
+  }
+  const markedRuns = boot.runs.filter(r => (r.markers?.length ?? 0) > 0 && (!r.project_id || r.project_id === project.id))
   const play = async (request: PlayRequest, armed = false) => {
     await saves.flush()
     await call(armed ? 'arm_play' : 'start_play', { request })
@@ -455,6 +505,7 @@ function App() {
         setHud(applied)
       })}
       onStop={stop}
+      onMark={markPlayIssue}
       onDisarmRecord={() => guard(async () => { await call('disarm_record'); await refresh() })}
       onDisarmPlay={() => setHotkeyPlayEnabled(false)}
       onEnablePlay={() => setHotkeyPlayEnabled(true)}
@@ -526,7 +577,8 @@ function App() {
         {page === 'editor' && (
           <div className="axis-editor">
             <Editor key={project.id} project={project} commit={commit} guard={guard}
-              undo={undo} redo={redo} canUndo={!!history.back.length} canRedo={!!history.forward.length} phase={phase} telemetry={telemetry} />
+              undo={undo} redo={redo} canUndo={!!history.back.length} canRedo={!!history.forward.length} phase={phase} telemetry={telemetry}
+              markedRuns={markedRuns} liveMarkers={liveMarkers} markerFocus={markerFocus} onUpdateRunMarkers={updateRunMarkers} />
           </div>
         )}
 
@@ -535,7 +587,7 @@ function App() {
             records={boot.recordings} chosen={recordId} choose={setRecordId} preview={preview}
             delay={delay} setDelay={setDelay} motion={motion} setMotion={setMotion}
             movementMode={movementMode} setMovementMode={setMovementMode}
-            active={!!active} running={active === 'record'} armedWeapon={boot.armed_weapon} controls={boot.controls}
+            active={!!active} running={active === 'record'} armedWeapon={boot.armed_weapon} controls={controls ?? boot.controls}
             stop={stop} guard={guard} notify={notify}
             project={project} startingWeapon={startingWeapon} setStartingWeapon={setStartingWeapon}
             start={() => guard(async () => { await saves.flush(); await call('start_record', { request: recordRequest() }); await refresh() })}
@@ -573,8 +625,10 @@ function App() {
             projects={projects.map(p => withKeymap(p, values[keymapKey(p)] as KeymapConfig | undefined))}
             tasks={boot.tasks} runs={boot.runs}
             target={target} guard={guard} active={!!active} refresh={refresh} play={play}
-            controls={boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}
+            controls={controls ?? boot.controls} armedTest={boot.armed_test} playing={active === 'play'} stop={stop}
             hotkeyPlayEnabled={hotkeyPlayEnabled} onToggleHotkeyPlay={setHotkeyPlayEnabled} armPlayReason={armPlayReason}
+            onMark={markPlayIssue} markCount={liveMarkers.length} latestMarkedRun={markedRuns[0]}
+            onInspectRunMarkers={runId => jumpToMarker(project.id, runId, null)}
             deleteTask={tid => guard(async () => { await call('delete_task', { id: tid }); await refresh(); notify('已删除测试任务') })}
           />
         )}
@@ -584,6 +638,8 @@ function App() {
             images={boot.images} selected={imageId} select={setImageId} guard={guard}
             targetUI={targetUI} hasTarget={!!target} active={!!active} refresh={refresh}
             runs={boot.runs} tasks={boot.tasks}
+            onUpdateRunMarkers={updateRunMarkers}
+            onJumpToMarker={jumpToMarker}
             deleteImage={id => guard(async () => { await call('delete_image', { id }); await refresh(); notify('已删除截图') })}
             deleteRun={id => guard(async () => { await call('delete_run', { id }); await refresh(); notify('已删除打桩轮次') })}
             capture={delayMs => guard(async () => {

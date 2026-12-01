@@ -116,6 +116,16 @@ impl Store {
         self.put("run", id, &run)?;
         Ok(run)
     }
+    pub fn update_run_markers(&self, id: &str, markers: Vec<IssueMarker>) -> Result<TestRun> {
+        if markers.len() > 200 || markers.iter().any(|m| m.id.is_empty() || m.at_us < 0) {
+            return Err("问题点标记数量超限或时间戳无效".into());
+        }
+        let mut run: TestRun = self.get("run", id)?.ok_or("找不到测试轮次")?;
+        run.markers = markers;
+        run.updated_at = now();
+        self.put("run", id, &run)?;
+        Ok(run)
+    }
     pub fn add_image(&self, info: &ImageInfo, png: &[u8]) -> Result<()> {
         self.0
             .execute(

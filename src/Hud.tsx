@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
-import { Activity, Camera, CircleDot, Crosshair, Radio } from 'lucide-react'
+import { Activity, Camera, CircleDot, Crosshair, Flag, Radio } from 'lucide-react'
 import { call } from './ipc'
 import { seconds } from './timing'
 import type { Telemetry } from './types'
@@ -15,16 +15,19 @@ const defaultTelemetry: Telemetry = {
   current_label: null,
   step_index: 0,
   total_steps: 0,
+  mark_count: 0,
+  last_mark: null,
   armed_weapon: null,
   armed_project: null,
   target_title: null,
-  controls: { record: 8, stop: 9, test_start: 10, test_stop: 11 },
+  controls: { record: 8, stop: 9, test_start: 10, test_stop: 11, test_mark: 7 },
 }
 
 export function HudApp() {
   const [telemetry, setTelemetry] = useState<Telemetry>(defaultTelemetry)
   const [countdownEnd, setCountdownEnd] = useState(0)
   const [clock, setClock] = useState(Date.now())
+  const [markFlashId, setMarkFlashId] = useState<string | null>(null)
 
   useEffect(() => {
     let disposed = false
@@ -42,6 +45,17 @@ export function HudApp() {
     return () => { disposed = true; void unlisten.then(stop => stop()) }
   }, [])
 
+  const lastMarkId = telemetry.last_mark?.id
+  useEffect(() => {
+    if (telemetry.state !== 'playing' || !lastMarkId) {
+      setMarkFlashId(null)
+      return
+    }
+    setMarkFlashId(lastMarkId)
+    const timer = window.setTimeout(() => setMarkFlashId(cur => cur === lastMarkId ? null : cur), 1800)
+    return () => clearTimeout(timer)
+  }, [telemetry.state, lastMarkId])
+
   const isCounting = telemetry.state === 'record_countdown' || telemetry.state === 'play_countdown' || telemetry.state === 'capturing'
   useEffect(() => {
     if (!isCounting) return
@@ -49,9 +63,10 @@ export function HudApp() {
     return () => clearInterval(timer)
   }, [isCounting])
 
-  const { state, elapsed_us, total_us, count, current_label, step_index, total_steps, armed_weapon, armed_project, controls } = telemetry
+  const { state, elapsed_us, total_us, count, current_label, step_index, total_steps, mark_count, last_mark, armed_weapon, armed_project, controls } = telemetry
   const remainingSec = Math.max(0, (countdownEnd - clock) / 1000).toFixed(1)
   const progress = state === 'playing' && total_us > 0 ? Math.min(100, Math.max(0, 100 * elapsed_us / total_us)) : 0
+  const markedFlash = state === 'playing' && Boolean(markFlashId && last_mark)
 
   let badgeText = '待命空闲'
   let detailText = `录制 F${controls.record} · 打桩 F${controls.test_start}`
@@ -84,10 +99,17 @@ export function HudApp() {
     hotkeyHint = `F${controls.test_stop} 中断`
     Icon = Activity
   } else if (state === 'playing') {
-    badgeText = current_label ? `打桩 · ${current_label}` : '正在打桩'
-    detailText = `步骤 ${step_index}/${total_steps || 1} · ${seconds(elapsed_us)} s`
-    hotkeyHint = `F${controls.test_stop} 中断`
-    Icon = Activity
+    if (markedFlash && last_mark) {
+      badgeText = `已标记问题点 #${mark_count}`
+      detailText = `${seconds(last_mark.at_us)} s · ${last_mark.step_label}`
+      hotkeyHint = `F${controls.test_mark}标 / F${controls.test_stop}停`
+      Icon = Flag
+    } else {
+      badgeText = current_label ? `打桩 · ${current_label}` : '正在打桩'
+      detailText = `步骤 ${step_index}/${total_steps || 1} · ${seconds(elapsed_us)} s${mark_count > 0 ? ` · 问题点 ${mark_count}` : ''}`
+      hotkeyHint = `F${controls.test_mark}标 / F${controls.test_stop}停`
+      Icon = Activity
+    }
   } else if (state === 'capturing') {
     badgeText = '结算截图中'
     detailText = `${remainingSec} s 后截取游戏结算…`
@@ -95,7 +117,7 @@ export function HudApp() {
     Icon = Camera
   }
 
-  return <div className={`hud-shell hud-${state}`}>
+  return <div className={`hud-shell hud-${state}${markedFlash ? ' hud-marked' : ''}`}>
     <div className="hud-dot" aria-hidden="true" />
     <Icon size={15} className="hud-icon" />
     <div className="hud-copy">

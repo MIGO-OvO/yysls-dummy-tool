@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Activity, Camera, CircleDot, Crosshair, Keyboard, Monitor, Radio, Square, XCircle } from 'lucide-react'
+import { Activity, Camera, CircleDot, Crosshair, Flag, Keyboard, Monitor, Radio, Square, XCircle } from 'lucide-react'
 import { seconds } from './timing'
 import type { HudAnchor, HudConfig, Telemetry } from './types'
 import { Button } from './ui'
@@ -12,6 +12,7 @@ interface Props {
   hotkeyPlayEnabled: boolean
   onToggleHud: (next: HudConfig) => void
   onStop: () => void
+  onMark: () => void
   onDisarmRecord: () => void
   onDisarmPlay: () => void
   onEnablePlay: () => void
@@ -32,11 +33,12 @@ export function TelemetryBar({
   hotkeyPlayEnabled,
   onToggleHud,
   onStop,
+  onMark,
   onDisarmRecord,
   onDisarmPlay,
   onEnablePlay,
 }: Props) {
-  const { state, elapsed_us, total_us, count, current_label, step_index, total_steps, armed_weapon, armed_project, target_title, controls } = telemetry
+  const { state, elapsed_us, total_us, count, current_label, step_index, total_steps, mark_count, armed_weapon, armed_project, target_title, controls } = telemetry
   const isArmed = state === 'armed_record' || state === 'armed_play'
   const isBusy = state === 'record_countdown' || state === 'recording' || state === 'play_countdown' || state === 'playing' || state === 'capturing'
   const progress = state === 'playing' && total_us > 0 ? Math.min(100, Math.max(0, 100 * elapsed_us / total_us)) : 0
@@ -67,7 +69,7 @@ export function TelemetryBar({
     Icon = Activity
   } else if (state === 'playing') {
     title = current_label ? `正在打桩 · ${current_label}` : '正在执行打桩'
-    detail = `进度 ${step_index}/${total_steps || 1} 步 · ${seconds(elapsed_us)} / ${seconds(total_us)} s · 已发 ${count} 事件`
+    detail = `进度 ${step_index}/${total_steps || 1} 步 · ${seconds(elapsed_us)} / ${seconds(total_us)} s · 已发 ${count} 事件${mark_count > 0 ? ` · 已标 ${mark_count} 处问题` : ''}`
     Icon = Activity
   } else if (state === 'capturing') {
     title = '正在自动截取结算'
@@ -91,6 +93,9 @@ export function TelemetryBar({
       </Button>}
       {state === 'idle' && !hotkeyPlayEnabled && <Button icon={<Keyboard size={13} />} onClick={onEnablePlay}>
         开启 F{controls.test_start} 监听
+      </Button>}
+      {state === 'playing' && <Button accent icon={<Flag size={13} />} onClick={onMark}>
+        标问题 · F{controls.test_mark}{mark_count > 0 ? ` (${mark_count})` : ''}
       </Button>}
       {isBusy && <Button danger icon={<Square size={13} />} onClick={onStop}>
         停止 · F{state === 'play_countdown' || state === 'playing' || state === 'capturing' ? controls.test_stop : controls.stop}
