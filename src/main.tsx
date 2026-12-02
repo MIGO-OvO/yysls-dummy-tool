@@ -197,7 +197,13 @@ function App() {
   }, [])
 
   const refreshWindows = useCallback(() => guard(async () => {
-    setWindows(await call<Target[]>('list_windows'))
+    const next = await call<Target[]>('list_windows')
+    setWindows(prev => {
+      if (prev.length === next.length && prev.every((w, i) => w.hwnd === next[i].hwnd && w.pid === next[i].pid && w.title === next[i].title)) {
+        return prev
+      }
+      return next
+    })
   }), [guard])
 
   const showShot = useCallback((key: string) => {
@@ -317,7 +323,7 @@ function App() {
     let cancelled = false
     let retryTimer: number | undefined
     const req = autoPlay.request
-    const waitMs = lastArmedSigRef.current ? 160 : 0
+    const waitMs = lastArmedSigRef.current ? 250 : 0
     const timer = window.setTimeout(() => {
       void call('arm_play', { request: req })
         .then(() => {

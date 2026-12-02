@@ -1,8 +1,15 @@
 use crate::{engine::Input, model::*};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     mem::{size_of, zeroed},
     ptr::null_mut,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, OnceLock,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -99,7 +106,139 @@ impl Input for Native {
         send(a)
     }
 }
-pub fn send(a: &Atom) -> Result<()> {
+
+pub fn is_modifier_code(code: &str) -> bool {
+    matches!(code, "K160" | "K161" | "K162" | "K163" | "K164" | "K165")
+}
+
+pub fn chord_pacing_delay(
+    is_mod: bool,
+    op: Op,
+    since_mod_down: Option<Duration>,
+    since_key_up: Option<Duration>,
+) -> Duration {
+    const MOD_DOWN_LEAD: Duration = Duration::from_millis(10);
+    const MOD_UP_TRAIL: Duration = Duration::from_millis(6);
+    if !is_mod && op == Op::Down {
+        if let Some(elapsed) = since_mod_down {
+            if elapsed < MOD_DOWN_LEAD {
+                return MOD_DOWN_LEAD - elapsed;
+            }
+        }
+    } else if is_mod && op == Op::Up {
+        if let Some(elapsed) = since_key_up {
+            if elapsed < MOD_UP_TRAIL {
+                return MOD_UP_TRAIL - elapsed;
+            }
+        }
+    }
+    Duration::ZERO
+}
+
+pub fn wait_key_released(vk_code: u32, max_ms: u64, stop: &AtomicBool) {
+    let deadline = Instant::now() + Duration::from_millis(max_ms);
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return;
+        }
+        let down = unsafe { GetAsyncKeyState(vk_code as i32) < 0 };
+        if !down || Instant::now() >= deadline {
+            return;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+pub struct PreparedNative {
+    target: Target,
+    cached: HashMap<(u8, String, i32, i32, i32), INPUT>,
+    last_mod_down: Option<Instant>,
+    last_key_up: Option<Instant>,
+}
+
+fn op_key(op: Op) -> u8 {
+    match op {
+        Op::Down => 0,
+        Op::Up => 1,
+        Op::Wheel => 2,
+        Op::Move => 3,
+    }
+}
+
+impl PreparedNative {
+    pub fn new(target: Target, plan: &Plan) -> Result<Self> {
+        let mut cached = HashMap::with_capacity(plan.events.len().min(512));
+        for a in &plan.events {
+            let key = (op_key(a.op), a.code.clone(), a.value, a.dx, a.dy);
+            if !cached.contains_key(&key) {
+                cached.insert(key, build_input(a)?);
+            }
+        }
+        Ok(Self {
+            target,
+            cached,
+            last_mod_down: None,
+            last_key_up: None,
+        })
+    }
+
+    fn send_prepared(&mut self, a: &Atom) -> Result<()> {
+        let is_mod = is_modifier_code(&a.code);
+        let delay = chord_pacing_delay(
+            is_mod,
+            a.op,
+            self.last_mod_down.map(|t| t.elapsed()),
+            self.last_key_up.map(|t| t.elapsed()),
+        );
+        if !delay.is_zero() {
+            let until = Instant::now() + delay;
+            while Instant::now() < until {
+                std::hint::spin_loop();
+            }
+        }
+        let key = (op_key(a.op), a.code.clone(), a.value, a.dx, a.dy);
+        let input = match self.cached.get(&key) {
+            Some(inp) => *inp,
+            None => build_input(a)?,
+        };
+        unsafe {
+            if SendInput(1, &input, size_of::<INPUT>() as i32) != 1 {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+        }
+        let now = Instant::now();
+        if is_mod && a.op == Op::Down {
+            self.last_mod_down = Some(now);
+        } else if !is_mod && a.op == Op::Up {
+            self.last_key_up = Some(now);
+        }
+        Ok(())
+    }
+}
+
+impl Input for PreparedNative {
+    fn foreground(&self) -> bool {
+        self.target.focused()
+    }
+    fn send(&mut self, a: &Atom) -> Result<()> {
+        if vk(&a.code).is_none() && matches!(a.op, Op::Down | Op::Wheel) {
+            unsafe {
+                let mut point: POINT = zeroed();
+                if GetCursorPos(&mut point) == 0
+                    || GetAncestor(WindowFromPoint(point), GA_ROOT) as isize != self.target.hwnd
+                {
+                    return Err("鼠标指针不在目标窗口内".into());
+                }
+            }
+        }
+        self.send_prepared(a)
+    }
+    fn release(&mut self, a: &Atom) -> Result<()> {
+        self.send_prepared(a)
+    }
+}
+
+pub fn build_input(a: &Atom) -> Result<INPUT> {
     unsafe {
         let mut input: INPUT = zeroed();
         if let Some(key) = vk(&a.code) {
@@ -172,6 +311,12 @@ pub fn send(a: &Atom) -> Result<()> {
                 dwExtraInfo: MARK,
             };
         }
+        Ok(input)
+    }
+}
+pub fn send(a: &Atom) -> Result<()> {
+    let input = build_input(a)?;
+    unsafe {
         if SendInput(1, &input, size_of::<INPUT>() as i32) != 1 {
             return Err(std::io::Error::last_os_error().to_string());
         }
@@ -194,23 +339,38 @@ pub fn module() -> HINSTANCE {
     unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(null_mut()) }
 }
 pub fn configure_hud(hwnd: isize, visible: bool, anchor: &str, target: Option<&Target>) {
+    static STYLED_HWND: OnceLock<Mutex<Option<isize>>> = OnceLock::new();
+    static LAST_POS: OnceLock<Mutex<Option<(isize, bool, String, i32, i32, i32, i32)>>> =
+        OnceLock::new();
     unsafe {
+        let raw_hwnd = hwnd;
         let hwnd = hwnd as HWND;
         if hwnd.is_null() {
             return;
         }
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let desired = ex
-            | (WS_EX_LAYERED
-                | WS_EX_TRANSPARENT
-                | WS_EX_TOPMOST
-                | WS_EX_NOACTIVATE
-                | WS_EX_TOOLWINDOW) as isize;
-        if ex != desired {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
+        let need_style = {
+            let mut guard = STYLED_HWND.get_or_init(|| Mutex::new(None)).lock().unwrap();
+            if *guard != Some(raw_hwnd) {
+                *guard = Some(raw_hwnd);
+                true
+            } else {
+                false
+            }
+        };
+        if need_style {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let desired = ex
+                | (WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_TOPMOST
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW) as isize;
+            if ex != desired {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
+            }
+            SetLayeredWindowAttributes(hwnd, 0, 236, LWA_ALPHA);
+            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         }
-        SetLayeredWindowAttributes(hwnd, 0, 236, LWA_ALPHA);
-        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 
         let target_rect = target.and_then(|t| t.rect().ok());
         let win_dpi = GetDpiForWindow(hwnd);
@@ -243,6 +403,14 @@ pub fn configure_hud(hwnd: isize, visible: bool, anchor: &str, target: Option<&T
             "bottom-right" => (ax + aw - hud_w - margin, ay + ah - hud_h - margin),
             _ => (ax + aw - hud_w - margin, ay + margin),
         };
+        let next_pos = (raw_hwnd, visible, anchor.to_string(), x, y, hud_w, hud_h);
+        {
+            let mut guard = LAST_POS.get_or_init(|| Mutex::new(None)).lock().unwrap();
+            if guard.as_ref() == Some(&next_pos) {
+                return;
+            }
+            *guard = Some(next_pos);
+        }
         let flags = SWP_NOACTIVATE
             | if visible {
                 SWP_SHOWWINDOW

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrange, batchEditGaps, batchEditRows, connectNodes, diagnoseAxis, disconnect, editBatch, editTime, endAt, fromSeconds, gapAfter, insert, insertAtGap, link, removeNodes, reorderSequence, rowGapAfter, setAtoms, setLoop, step, toSeconds, withNodes } from '../src/timing'
+import {
+  arrange, batchEditGaps, batchEditRows, cleanupGroups, connectNodes, createGroup,
+  DEFAULT_GAP_US, DEFAULT_PRESS_US, diagnoseAxis, disconnect, duplicateGroup, editBatch,
+  editTime, endAt, fromSeconds, gapAfter, insert, insertAtGap, link, moveGroup,
+  removeNodes, reorderSequence, reorderSequenceMulti, rowGapAfter, setAtoms, setLoop,
+  step, toSeconds, ungroupSteps, withNodes,
+} from '../src/timing'
 import presets from '../templates/presets.json'
 import type { Project } from '../src/types'
 
@@ -135,7 +141,7 @@ test('batchEditRows and batchEditGaps support set and delta in push/lock modes a
 
   const inserted = insertAtGap(nodes, 0, [{ ...step('action', '新', 0, 40_000), action: 'light' }])
   assert.equal(inserted[1].label, '新')
-  assert.equal(inserted[2].start_us, 140_000)
+  assert.equal(inserted[2].start_us, 840_000)
 })
 
 test('diagnoseAxis detects key conflicts, negative gaps, and animation overrun without version warnings', () => {
@@ -152,4 +158,113 @@ test('diagnoseAxis detects key conflicts, negative gaps, and animation overrun w
   assert.ok(issues.some(i => i.severity === 'error' && i.title.includes('同键按住冲突')))
   assert.ok(issues.some(i => i.title.includes('动作重叠')))
   assert.ok(issues.some(i => i.title.includes('动画后摇未结束')))
+})
+
+test('defaults are 50ms press / 800ms gap and insert uses 800ms gap without trailing dead tail', () => {
+  assert.equal(DEFAULT_PRESS_US, 50_000)
+  assert.equal(DEFAULT_GAP_US, 800_000)
+  let nodes = link([step('start', '开始'), step('end', '结束', 1_000_000)])
+  nodes = insert(nodes, undefined, [{ ...step('action', 'A', 0, DEFAULT_PRESS_US), action: 'light' }])
+  assert.deepEqual(nodes.map(n => n.start_us), [0, 0, 50_000])
+  nodes = insert(nodes, nodes[1].id, [{ ...step('action', 'B', 0, DEFAULT_PRESS_US), action: 'skill' }])
+  assert.deepEqual(nodes.map(n => n.start_us), [0, 0, 850_000, 900_000])
+  assert.equal(rowGapAfter(nodes, 1), 800_000)
+  const mid = insertAtGap(nodes, 1, [{ ...step('action', 'M', 0, DEFAULT_PRESS_US), action: 'special' }])
+  assert.deepEqual(mid.map(n => n.label), ['开始', 'A', 'M', 'B', '结束'])
+  assert.deepEqual([rowGapAfter(mid, 1), rowGapAfter(mid, 2)], [800_000, 800_000])
+})
+
+test('removeNodes auto-snaps remaining steps without inflating gaps', () => {
+  const nodes = link([
+    step('start', '开始'),
+    { ...step('action', 'A', 100_000, 50_000), action: 'special' },
+    { ...step('action', 'B', 950_000, 50_000), action: 'skill' },
+    { ...step('action', 'C', 1_300_000, 60_000), action: 'light' },
+    { ...step('action', 'D', 1_860_000, 40_000), action: 'heavy' },
+    step('end', '结束', 2_000_000),
+  ])
+  // Deleting B: A(end 150ms) had 800ms gap -> C snaps to 950ms (gap 800ms), D keeps 500ms gap after C
+  const delMid = removeNodes(nodes, [nodes[2].id])
+  assert.deepEqual(delMid.map(n => n.label), ['开始', 'A', 'C', 'D', '结束'])
+  assert.deepEqual(delMid.map(n => n.start_us), [0, 100_000, 950_000, 1_510_000, 1_650_000])
+  assert.equal(rowGapAfter(delMid, 1), 800_000)
+
+  // Deleting first step A: B snaps to leadGap (100ms)
+  const delFirst = removeNodes(nodes, [nodes[1].id])
+  assert.equal(delFirst[1].start_us, 100_000)
+
+  // Deleting last step D: End snaps to endAt(C) + tailGap (100ms)
+  const delLast = removeNodes(nodes, [nodes[4].id])
+  assert.equal(delLast.at(-1)!.start_us, endAt(delLast[3]) + 100_000)
+
+  // Deleting non-contiguous A and C: B snaps to 100ms, D keeps B's trailing gap (300ms)
+  const delTwo = removeNodes(nodes, [nodes[1].id, nodes[3].id])
+  assert.deepEqual(delTwo.map(n => n.label), ['开始', 'B', 'D', '结束'])
+  assert.deepEqual(delTwo.map(n => n.start_us), [0, 100_000, 450_000, 590_000])
+
+  // Deleting a negatively overlapped step clamps newly adjacent gap to >= 0
+  const overlapped = link([
+    step('start', '开始'),
+    { ...step('action', 'X', 0, 200_000), action: 'special' },
+    { ...step('action', 'Y', 100_000, 50_000), action: 'skill' },
+    { ...step('action', 'Z', 400_000, 50_000), action: 'light' },
+    step('end', '结束', 500_000),
+  ])
+  const delOverlap = removeNodes(overlapped, [overlapped[2].id])
+  assert.equal(rowGapAfter(delOverlap, 1), 0)
+  assert.equal(delOverlap[2].start_us, 200_000)
+
+  // Deleting all editable steps resets end to 0
+  const empty = removeNodes(nodes, nodes.slice(1, -1).map(n => n.id))
+  assert.deepEqual(empty.map(n => n.start_us), [0, 0])
+})
+
+test('reorderSequenceMulti and combo groups preserve contiguity, duplicate, and cleanup', () => {
+  const base = link([
+    step('start', '开始'),
+    { ...step('action', 'A', 0, 50_000), action: 'special' },
+    { ...step('action', 'B', 150_000, 50_000), action: 'skill' },
+    { ...step('action', 'C', 300_000, 50_000), action: 'light' },
+    { ...step('action', 'D', 500_000, 50_000), action: 'heavy' },
+    step('end', '结束', 600_000),
+  ])
+  // Multi-drag non-contiguous [A, C] to after D (editable idx 4)
+  const multi = reorderSequenceMulti(base, [base[1].id, base[3].id], 4)
+  assert.deepEqual(multi.nodes.slice(1, -1).map(n => n.label), ['B', 'D', 'A', 'C'])
+
+  // Create group from non-contiguous [A, C]: gathers A and C contiguously at A's slot
+  const g1 = createGroup(base, [], [base[1].id, base[3].id], '起手爆发', 'matcha')
+  assert.deepEqual(g1.nodes.slice(1, -1).map(n => n.label), ['A', 'C', 'B', 'D'])
+  assert.equal(g1.nodes[1].group_id, g1.group.id)
+  assert.equal(g1.nodes[2].group_id, g1.group.id)
+  assert.equal(g1.nodes[3].group_id, undefined)
+
+  // Inserting into gap between A and C keeps new step inside the group
+  const inside = insertAtGap(g1.nodes, 1, [{ ...step('action', 'M', 0, 50_000), action: 'follow' }])
+  assert.equal(inside[2].group_id, g1.group.id)
+
+  // Dragging external D strictly inside [A, M, C] (index 1) snaps outside so group isn't split
+  const snapped = reorderSequenceMulti(inside, [inside[5].id], 1, g1.groups)
+  const groupIndices = snapped.nodes.slice(1, -1).map((n, i) => n.group_id === g1.group.id ? i : -1).filter(i => i >= 0)
+  assert.equal(groupIndices[groupIndices.length - 1] - groupIndices[0] + 1, groupIndices.length)
+
+  // Move whole group down past B
+  const moved = moveGroup(g1.nodes, g1.groups, g1.group.id, 'down')
+  assert.deepEqual(moved.nodes.slice(1, -1).map(n => n.label), ['B', 'A', 'C', 'D'])
+
+  // Duplicate group creates fresh step IDs + new group after original with 800ms gap
+  const dup = duplicateGroup(moved.nodes, moved.groups, g1.group.id)
+  assert.equal(dup.groups.length, 2)
+  assert.deepEqual(dup.nodes.slice(1, -1).map(n => n.label), ['B', 'A', 'C', 'A', 'C', 'D'])
+
+  // Deleting all members of original group removes it via cleanupGroups
+  const origIds = dup.nodes.filter(n => n.group_id === g1.group.id).map(n => n.id)
+  const afterDel = cleanupGroups(removeNodes(dup.nodes, origIds), dup.groups)
+  assert.equal(afterDel.groups.length, 1)
+  assert.equal(afterDel.groups[0].id, dup.newGroup.id)
+
+  // Ungroup clears group_id and removes group entry
+  const ungrouped = ungroupSteps(afterDel.nodes, afterDel.groups, [dup.newGroup.id])
+  assert.equal(ungrouped.groups.length, 0)
+  assert.ok(ungrouped.nodes.every(n => n.group_id === undefined))
 })

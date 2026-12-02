@@ -3,11 +3,12 @@ use std::{
     fs,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 use yysls_dummy_tool::{
     engine::{execute, Input, Report},
     model::*,
-    native::Target,
+    native::{chord_pacing_delay, is_modifier_code, Target},
     recording::{convert, RecordingSession},
     results::*,
     screenshot::{self, ImageReading, Region},
@@ -1012,4 +1013,78 @@ fn issue_markers_persist_update_and_export_in_csv() {
 
     drop(db);
     fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn step_groups_roundtrip_and_do_not_alter_compiled_events() {
+    let mut p = presets().remove(0);
+    let baseline = compile(&p).unwrap();
+
+    // Legacy JSON without `groups` or `group_id` deserializes cleanly
+    let mut raw_val = serde_json::to_value(&p).unwrap();
+    raw_val["rotation"].as_object_mut().unwrap().remove("groups");
+    let legacy: Project = serde_json::from_value(raw_val).unwrap();
+    assert!(legacy.rotation.groups.is_empty());
+
+    let gid = "grp-burst-1".to_string();
+    p.rotation.groups.push(StepGroup {
+        id: gid.clone(),
+        name: "起手爆发".into(),
+        color: Some("matcha".into()),
+        collapsed: true,
+    });
+    p.rotation.nodes[1].group_id = Some(gid.clone());
+    p.rotation.nodes[2].group_id = Some(gid.clone());
+
+    let grouped_plan = compile(&p).unwrap();
+    assert_eq!(grouped_plan.events, baseline.events);
+
+    let (file, db) = setup();
+    db.project(p.clone()).unwrap();
+    drop(db);
+
+    let db = Store::open(&file).unwrap();
+    let reopened: Project = db.get("project", &p.id).unwrap().unwrap();
+    assert_eq!(reopened.rotation.groups.len(), 1);
+    assert_eq!(reopened.rotation.groups[0].name, "起手爆发");
+    assert_eq!(reopened.rotation.groups[0].collapsed, true);
+    assert_eq!(reopened.rotation.nodes[1].group_id.as_deref(), Some("grp-burst-1"));
+    assert_eq!(compile(&reopened).unwrap().events, baseline.events);
+
+    drop(db);
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn chord_pacing_adds_lead_and_trail_delays_for_modifiers() {
+    assert!(is_modifier_code("K160"));
+    assert!(is_modifier_code("K162"));
+    assert!(is_modifier_code("K164"));
+    assert!(!is_modifier_code("K69"));
+
+    // Non-modifier Down right after modifier Down gets padded to 10ms
+    assert_eq!(
+        chord_pacing_delay(false, Op::Down, Some(Duration::from_millis(2)), None),
+        Duration::from_millis(8)
+    );
+    assert_eq!(
+        chord_pacing_delay(false, Op::Down, Some(Duration::from_millis(12)), None),
+        Duration::ZERO
+    );
+
+    // Modifier Up right after non-modifier Up gets padded to 6ms
+    assert_eq!(
+        chord_pacing_delay(true, Op::Up, None, Some(Duration::from_millis(1))),
+        Duration::from_millis(5)
+    );
+    assert_eq!(
+        chord_pacing_delay(true, Op::Up, None, Some(Duration::from_millis(8))),
+        Duration::ZERO
+    );
+
+    // Unrelated events do not delay
+    assert_eq!(
+        chord_pacing_delay(false, Op::Up, Some(Duration::from_millis(1)), Some(Duration::from_millis(1))),
+        Duration::ZERO
+    );
 }

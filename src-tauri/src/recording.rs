@@ -526,6 +526,7 @@ pub fn convert(s: &RecordingSession, from: i64, to: i64) -> Result<Project> {
     p.rotation.name = p.name.clone();
     p.rotation.starting_weapon = starting_weapon;
     p.rotation.nodes = nodes;
+    p.rotation.groups.clear();
     p.rotation.layout = Layout::default();
     p.rotation.recorded_chords = true;
     p.rotation.source = format!("录制 {}，范围 {}–{} µs", s.id, from, to);
@@ -1185,6 +1186,7 @@ pub fn convert_with_ops(
     p.rotation.name = p.name.clone();
     p.rotation.starting_weapon = starting_weapon;
     p.rotation.nodes = nodes;
+    p.rotation.groups.clear();
     p.rotation.layout = Layout::default();
     p.rotation.recorded_chords = true;
     p.rotation.source = format!("录制 {}，范围 {}–{} µs", s.id, from, to);

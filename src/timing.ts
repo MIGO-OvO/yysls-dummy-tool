@@ -1,6 +1,9 @@
-import type { Atom, AxisIssue, Keymap, Kind, Point, Project, Step } from './types'
+import type { Atom, AxisIssue, GroupColor, Keymap, Kind, Point, Project, Step, StepGroup } from './types'
 import { keyLabel, normalizeDirection } from './keys'
 
+export const DEFAULT_PRESS_US = 50_000
+export const DEFAULT_GAP_US = 800_000
+export const GROUP_COLORS: GroupColor[] = ['azure', 'matcha', 'iris', 'amber', 'coral', 'teal']
 export const maximumUs = 3_600_000_000
 export const ms = (value: number) => value / 1000
 export const us = (value: string | number) => Math.round(Number(value) * 1000)
@@ -140,24 +143,69 @@ export function duplicate(nodes: Step[]): Step[] {
 export function insert(nodes: Step[], selected: string | undefined, fragment: Step[]): Step[] {
   if (!fragment.length) return nodes
   const i = Math.min(Math.max(0, nodes.findIndex(n => n.id === selected)), nodes.length - 2)
-  const start = Math.max(nodes[i].start_us, endAt(nodes[i])) + (i === 0 ? 0 : 100_000)
+  const start = Math.max(nodes[i].start_us, endAt(nodes[i])) + (i === 0 ? 0 : DEFAULT_GAP_US)
   const origin = fragment[0].start_us
-  const added = link(fragment.map(n => ({ ...n, start_us: start + n.start_us - origin })))
+  const sharedGroup = i > 0 && i < nodes.length - 2 && nodes[i].group_id && nodes[i].group_id === nodes[i + 1].group_id
+    ? nodes[i].group_id
+    : undefined
+  const added = link(fragment.map(n => ({
+    ...n,
+    start_us: start + n.start_us - origin,
+    group_id: n.group_id ?? sharedGroup,
+  })))
   added.at(-1)!.next = nodes[i].next
-  const shift = Math.max(0, ...added.map(endAt).map(t => t + 100_000 - nodes[i + 1].start_us))
-  return valid([...nodes.slice(0, i), { ...nodes[i], next: added[0].id }, ...added,
-    ...nodes.slice(i + 1).map(n => ({ ...n, start_us: n.start_us + shift }))])
+  const addedMaxEnd = Math.max(...added.map(endAt))
+  const pad = i === nodes.length - 2 ? 0 : DEFAULT_GAP_US
+  const shift = Math.max(0, addedMaxEnd + pad - nodes[i + 1].start_us)
+  const tail = nodes.slice(i + 1).map(n => ({ ...n, start_us: n.start_us + shift }))
+  if (nodes.length === 2 && tail[0]?.kind === 'end') {
+    tail[0] = { ...tail[0], start_us: addedMaxEnd }
+  }
+  return valid([...nodes.slice(0, i), { ...nodes[i], next: added[0].id }, ...added, ...tail])
 }
 export function removeNodes(nodes: Step[], ids: string[]) {
   const picked = new Set(ids)
   const absent = new Set(nodes.filter(n => picked.has(n.id) && n.kind !== 'start' && n.kind !== 'end').map(n => n.id))
-  const kept = nodes.filter(n => !absent.has(n.id))
+  if (!absent.size) return nodes
   const byId = new Map(nodes.map(n => [n.id, n]))
-  return kept.map(n => {
-    let next = n.next
+  const keptIndexed = nodes
+    .map((n, origIdx) => ({ node: n, origIdx }))
+    .filter(({ node }) => !absent.has(node.id))
+  const relinked = keptIndexed.map(({ node, origIdx }) => {
+    let next = node.next
     while (next && absent.has(next)) next = byId.get(next)?.next
-    return next === n.next ? n : { ...n, next: next ?? null }
+    return { node: next === node.next ? node : { ...node, next: next ?? null }, origIdx }
   })
+  const editable = relinked.slice(1, -1)
+  const startNode = relinked[0].node
+  const endOrig = relinked[relinked.length - 1].node
+  if (!editable.length) {
+    return [startNode, { ...endOrig, start_us: 0, next: null }]
+  }
+  const leadGap = Math.max(0, nodes[1].start_us)
+  const tailGap = Math.max(0, rowGapAfter(nodes, nodes.length - 2))
+  let cursor = leadGap
+  let prevStart = 0
+  const rebuilt: Step[] = []
+  for (let k = 0; k < editable.length; k++) {
+    const { node, origIdx } = editable[k]
+    const start_us = Math.max(prevStart, cursor)
+    rebuilt.push({ ...node, start_us })
+    prevStart = start_us
+    if (k < editable.length - 1) {
+      const rawGap = rowGapAfter(nodes, origIdx)
+      const adjacent = editable[k + 1].origIdx === origIdx + 1
+      const effectiveGap = adjacent ? rawGap : Math.max(0, rawGap)
+      cursor = start_us + node.duration_us + effectiveGap
+    }
+  }
+  const maxEnd = rebuilt.reduce((max, n) => Math.max(max, endAt(n)), 0)
+  const lastEnd = endAt(rebuilt[rebuilt.length - 1])
+  const endNode: Step = {
+    ...endOrig,
+    start_us: Math.max(prevStart, lastEnd + tailGap, maxEnd),
+  }
+  return valid([startNode, ...rebuilt, endNode])
 }
 export function disconnect(nodes: Step[], sources: string[]) {
   const selected = new Set(sources)
@@ -217,7 +265,7 @@ export function withNodes(project: Project, nodes: Step[], resetLayout = false, 
   return { ...project, rotation: { ...project.rotation, nodes, layout: { positions, viewport: resetLayout ? null : project.rotation.layout.viewport } } }
 }
 export function blank(project: Project): Project {
-  const rotation = { ...project.rotation, source: '', calibration: '' }
+  const rotation = { ...project.rotation, source: '', calibration: '', groups: [] }
   return withNodes({ ...project, rotation }, link([step('start', '开始'), step('end', '结束', 1_000_000)]), true)
 }
 
@@ -264,16 +312,27 @@ export function reorderSequence(nodes: Step[], fromIndex: number, toIndex: numbe
 export function insertAtGap(nodes: Step[], afterIndex: number, fragment: Step[]): Step[] {
   if (!fragment.length) return nodes
   const i = Math.min(Math.max(0, afterIndex), nodes.length - 2)
-  const start = i === 0 ? 0 : Math.max(nodes[i].start_us, endAt(nodes[i])) + 100_000
+  const start = i === 0 ? 0 : Math.max(nodes[i].start_us, endAt(nodes[i])) + DEFAULT_GAP_US
   const origin = fragment[0].start_us
-  const added = fragment.map(n => ({ ...n, start_us: start + n.start_us - origin }))
+  const sharedGroup = i > 0 && i < nodes.length - 2 && nodes[i].group_id && nodes[i].group_id === nodes[i + 1].group_id
+    ? nodes[i].group_id
+    : undefined
+  const added = fragment.map(n => ({
+    ...n,
+    start_us: start + n.start_us - origin,
+    group_id: n.group_id ?? sharedGroup,
+  }))
   const addedMaxEnd = Math.max(...added.map(endAt))
-  const pad = i === nodes.length - 2 ? 0 : 100_000
+  const pad = i === nodes.length - 2 ? 0 : DEFAULT_GAP_US
   const shift = Math.max(0, addedMaxEnd + pad - nodes[i + 1].start_us)
+  const tail = nodes.slice(i + 1).map(n => ({ ...n, start_us: n.start_us + shift }))
+  if (nodes.length === 2 && tail[0]?.kind === 'end') {
+    tail[0] = { ...tail[0], start_us: addedMaxEnd }
+  }
   return valid(link([
     ...nodes.slice(0, i + 1),
     ...added,
-    ...nodes.slice(i + 1).map(n => ({ ...n, start_us: n.start_us + shift })),
+    ...tail,
   ]))
 }
 
@@ -455,4 +514,298 @@ export function diagnoseAxis(project: Project): AxisIssue[] {
   }
 
   return issues
+}
+
+export function cleanupGroups(nodes: Step[], groups?: StepGroup[]): { nodes: Step[]; groups: StepGroup[] } {
+  const existing = groups ?? []
+  const used = new Set<string>()
+  for (const n of nodes) {
+    if (n.kind !== 'start' && n.kind !== 'end' && n.group_id) used.add(n.group_id)
+  }
+  const keptGroups = existing.filter(g => used.has(g.id))
+  const validIds = new Set(keptGroups.map(g => g.id))
+  const cleanedNodes = nodes.map(n => {
+    if ((n.kind === 'start' || n.kind === 'end') && n.group_id !== undefined) {
+      return { ...n, group_id: undefined }
+    }
+    if (n.group_id && !validIds.has(n.group_id)) {
+      return { ...n, group_id: undefined }
+    }
+    return n
+  })
+  return { nodes: cleanedNodes, groups: keptGroups }
+}
+
+export function withRotation(
+  project: Project,
+  nodes: Step[],
+  groups?: StepGroup[],
+  resetLayout = false,
+  aspect?: number,
+): Project {
+  const cleaned = cleanupGroups(nodes, groups ?? project.rotation.groups)
+  const next = withNodes(project, cleaned.nodes, resetLayout, aspect)
+  return {
+    ...next,
+    rotation: {
+      ...next.rotation,
+      groups: cleaned.groups.length ? cleaned.groups : undefined,
+    },
+  }
+}
+
+export function getGroupSpan(nodes: Step[], groupId: string): { startIdx: number; endIdx: number; steps: Step[] } | null {
+  let startIdx = -1
+  let endIdx = -1
+  const steps: Step[] = []
+  for (let i = 1; i < nodes.length - 1; i++) {
+    if (nodes[i].group_id === groupId) {
+      if (startIdx === -1) startIdx = i
+      endIdx = i
+      steps.push(nodes[i])
+    }
+  }
+  return steps.length ? { startIdx, endIdx, steps } : null
+}
+
+export function reorderSequenceMulti(
+  nodes: Step[],
+  movingIds: string[],
+  insertBeforeEditableIdx: number,
+  groups?: StepGroup[],
+): { nodes: Step[]; groups: StepGroup[] } {
+  const editable = nodes.slice(1, -1)
+  if (!editable.length) return cleanupGroups(nodes, groups)
+  const editableIdSet = new Set(editable.map(n => n.id))
+  const movingSet = new Set(movingIds.filter(id => editableIdSet.has(id)))
+  if (!movingSet.size) return cleanupGroups(nodes, groups)
+
+  let targetIdx = Math.max(0, Math.min(editable.length, insertBeforeEditableIdx))
+  const movingItems = editable.filter(n => movingSet.has(n.id))
+  if (targetIdx > 0 && targetIdx < editable.length) {
+    const leftG = editable[targetIdx - 1].group_id
+    const rightG = editable[targetIdx].group_id
+    if (leftG && leftG === rightG && !movingItems.every(n => n.group_id === leftG)) {
+      const gStart = editable.findIndex(n => n.group_id === leftG)
+      let gEnd = gStart
+      for (let k = gStart; k < editable.length; k++) {
+        if (editable[k].group_id === leftG) gEnd = k
+      }
+      targetIdx = targetIdx - gStart <= (gEnd + 1) - targetIdx ? gStart : gEnd + 1
+    }
+  }
+
+  const items = editable.map((node, idx) => ({ node, gap: rowGapAfter(nodes, idx + 1) }))
+  const remaining = items.filter(it => !movingSet.has(it.node.id))
+  const moving = items.filter(it => movingSet.has(it.node.id))
+  const removedBefore = items.slice(0, targetIdx).filter(it => movingSet.has(it.node.id)).length
+  const insertAt = targetIdx - removedBefore
+  const reordered = [...remaining.slice(0, insertAt), ...moving, ...remaining.slice(insertAt)]
+
+  const unmovedGroups = new Set(remaining.map(it => it.node.group_id).filter((g): g is string => Boolean(g)))
+  const detachGroups = new Set<string>()
+  for (const g of unmovedGroups) {
+    const first = reordered.findIndex(it => it.node.group_id === g)
+    const last = reordered.findLastIndex(it => it.node.group_id === g)
+    for (let k = first; k <= last; k++) {
+      if (reordered[k].node.group_id !== g) {
+        detachGroups.add(g)
+        break
+      }
+    }
+  }
+
+  const leadGap = Math.max(0, nodes[1].start_us)
+  let cursor = leadGap
+  let prevStart = 0
+  const rebuilt: Step[] = []
+  for (const item of reordered) {
+    const g = item.node.group_id
+    const nextNode = g && detachGroups.has(g) && movingSet.has(item.node.id)
+      ? { ...item.node, group_id: undefined }
+      : item.node
+    const start_us = Math.max(prevStart, cursor)
+    rebuilt.push({ ...nextNode, start_us })
+    prevStart = start_us
+    cursor = start_us + item.node.duration_us + item.gap
+  }
+  const maxEnd = rebuilt.reduce((max, n) => Math.max(max, endAt(n)), 0)
+  const endNode: Step = {
+    ...nodes[nodes.length - 1],
+    start_us: Math.max(prevStart, cursor, maxEnd),
+  }
+  return cleanupGroups(valid(link([nodes[0], ...rebuilt, endNode])), groups)
+}
+
+export function createGroup(
+  nodes: Step[],
+  groups: StepGroup[] | undefined,
+  ids: string[],
+  name?: string,
+  color?: GroupColor,
+): { nodes: Step[]; groups: StepGroup[]; group: StepGroup } {
+  const editable = nodes.slice(1, -1)
+  const pickedSet = new Set(ids)
+  const orderedIds = editable.filter(n => pickedSet.has(n.id)).map(n => n.id)
+  if (!orderedIds.length) throw Error('请先选择至少一个操作步骤')
+
+  const existing = groups ?? []
+  const usedNames = new Set(existing.map(g => g.name))
+  let resolvedName = name?.trim()
+  if (!resolvedName) {
+    let idx = existing.length + 1
+    while (usedNames.has(`连招组 ${idx}`)) idx++
+    resolvedName = `连招组 ${idx}`
+  }
+  const group: StepGroup = {
+    id: id(),
+    name: resolvedName,
+    color: color ?? GROUP_COLORS[existing.length % GROUP_COLORS.length],
+    collapsed: false,
+  }
+
+  const firstIdx = editable.findIndex(n => n.id === orderedIds[0])
+  const lastIdx = editable.findLastIndex(n => pickedSet.has(n.id))
+  const contiguous = lastIdx - firstIdx + 1 === orderedIds.length
+  const gathered = contiguous
+    ? { nodes, groups: existing }
+    : reorderSequenceMulti(nodes, orderedIds, firstIdx, existing)
+
+  const gatheredSet = new Set(orderedIds)
+  const nextNodes = gathered.nodes.map(n => gatheredSet.has(n.id) ? { ...n, group_id: group.id } : n)
+  const cleaned = cleanupGroups(nextNodes, [...gathered.groups, group])
+  return { ...cleaned, group }
+}
+
+export function ungroupSteps(
+  nodes: Step[],
+  groups: StepGroup[] | undefined,
+  groupIds: string[],
+): { nodes: Step[]; groups: StepGroup[] } {
+  const drop = new Set(groupIds)
+  if (!drop.size) return cleanupGroups(nodes, groups)
+  const nextNodes = nodes.map(n => n.group_id && drop.has(n.group_id) ? { ...n, group_id: undefined } : n)
+  const nextGroups = (groups ?? []).filter(g => !drop.has(g.id))
+  return cleanupGroups(nextNodes, nextGroups)
+}
+
+export function updateGroup(
+  groups: StepGroup[] | undefined,
+  groupId: string,
+  patch: Partial<Pick<StepGroup, 'name' | 'color' | 'collapsed'>>,
+): StepGroup[] {
+  return (groups ?? []).map(g => g.id === groupId ? { ...g, ...patch } : g)
+}
+
+export function duplicateGroup(
+  nodes: Step[],
+  groups: StepGroup[] | undefined,
+  groupId: string,
+): { nodes: Step[]; groups: StepGroup[]; newGroup: StepGroup; newStepIds: string[] } {
+  const span = getGroupSpan(nodes, groupId)
+  if (!span) throw Error('找不到连招组')
+  const existing = groups ?? []
+  const orig = existing.find(g => g.id === groupId)
+  const newGroup: StepGroup = {
+    id: id(),
+    name: `${orig?.name ?? '连招组'} · 副本`,
+    color: orig?.color ?? GROUP_COLORS[existing.length % GROUP_COLORS.length],
+    collapsed: false,
+  }
+  const cloned = duplicate(span.steps).map(n => ({ ...n, group_id: newGroup.id }))
+  const nextNodes = insertAtGap(nodes, span.endIdx, cloned)
+  const cleaned = cleanupGroups(nextNodes, [...existing, newGroup])
+  return { ...cleaned, newGroup, newStepIds: cloned.map(s => s.id) }
+}
+
+export function duplicateWithGroups(
+  fragment: Step[],
+  allNodes: Step[],
+  groups?: StepGroup[],
+): { steps: Step[]; groups: StepGroup[] } {
+  const fullGroupIds = new Set<string>()
+  const counts = new Map<string, number>()
+  for (const n of fragment) {
+    if (n.group_id) counts.set(n.group_id, (counts.get(n.group_id) ?? 0) + 1)
+  }
+  for (const [gid, count] of counts) {
+    const span = getGroupSpan(allNodes, gid)
+    if (span && span.steps.length === count) fullGroupIds.add(gid)
+  }
+  const newGroupMap = new Map<string, StepGroup>()
+  for (const gid of fullGroupIds) {
+    const orig = groups?.find(g => g.id === gid)
+    newGroupMap.set(gid, {
+      id: id(),
+      name: `${orig?.name ?? '连招组'} · 副本`,
+      color: orig?.color,
+      collapsed: false,
+    })
+  }
+  const cloned = duplicate(fragment).map(n => ({
+    ...n,
+    group_id: n.group_id && newGroupMap.has(n.group_id) ? newGroupMap.get(n.group_id)!.id : undefined,
+  }))
+  return { steps: cloned, groups: [...newGroupMap.values()] }
+}
+
+export function moveGroup(
+  nodes: Step[],
+  groups: StepGroup[] | undefined,
+  groupId: string,
+  direction: 'up' | 'down',
+): { nodes: Step[]; groups: StepGroup[] } {
+  const editable = nodes.slice(1, -1)
+  const start = editable.findIndex(n => n.group_id === groupId)
+  if (start === -1) return cleanupGroups(nodes, groups)
+  let end = start
+  while (end + 1 < editable.length && editable[end + 1].group_id === groupId) end++
+  const movingIds = editable.slice(start, end + 1).map(n => n.id)
+  if (direction === 'up') {
+    if (start === 0) return cleanupGroups(nodes, groups)
+    const prevG = editable[start - 1].group_id
+    let target = start - 1
+    if (prevG) {
+      while (target > 0 && editable[target - 1].group_id === prevG) target--
+    }
+    return reorderSequenceMulti(nodes, movingIds, target, groups)
+  }
+  if (end >= editable.length - 1) return cleanupGroups(nodes, groups)
+  const nextG = editable[end + 1].group_id
+  let target = end + 2
+  if (nextG) {
+    while (target < editable.length && editable[target].group_id === nextG) target++
+  }
+  return reorderSequenceMulti(nodes, movingIds, target, groups)
+}
+
+export function moveSelection(
+  nodes: Step[],
+  groups: StepGroup[] | undefined,
+  ids: string[],
+  direction: 'up' | 'down',
+): { nodes: Step[]; groups: StepGroup[] } {
+  const editable = nodes.slice(1, -1)
+  const pickedSet = new Set(ids)
+  const indices = editable.map((n, i) => pickedSet.has(n.id) ? i : -1).filter(i => i >= 0)
+  if (!indices.length) return cleanupGroups(nodes, groups)
+  const movingIds = indices.map(i => editable[i].id)
+  if (direction === 'up') {
+    const first = indices[0]
+    if (first === 0) return cleanupGroups(nodes, groups)
+    let target = first - 1
+    const prevG = editable[target].group_id
+    if (prevG && !movingIds.every(id => editable.find(n => n.id === id)?.group_id === prevG)) {
+      while (target > 0 && editable[target - 1].group_id === prevG) target--
+    }
+    return reorderSequenceMulti(nodes, movingIds, target, groups)
+  }
+  const last = indices[indices.length - 1]
+  if (last >= editable.length - 1) return cleanupGroups(nodes, groups)
+  let target = last + 2
+  const nextG = editable[last + 1].group_id
+  if (nextG && !movingIds.every(id => editable.find(n => n.id === id)?.group_id === nextG)) {
+    while (target < editable.length && editable[target].group_id === nextG) target++
+  }
+  return reorderSequenceMulti(nodes, movingIds, target, groups)
 }

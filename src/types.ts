@@ -1,5 +1,12 @@
 export type Op = 'down' | 'up' | 'move' | 'wheel'
 export type Kind = 'start' | 'action' | 'wait' | 'combo' | 'loop' | 'end'
+export type GroupColor = 'azure' | 'matcha' | 'iris' | 'amber' | 'coral' | 'teal'
+export interface StepGroup {
+  id: string
+  name: string
+  color?: GroupColor
+  collapsed?: boolean
+}
 export interface Atom {
   at_us: number
   order: number
@@ -30,6 +37,7 @@ export interface Step {
   literal_input?: boolean
   direction?: string[]
   dir_lead_us?: number
+  group_id?: string
 }
 export interface Point { x: number; y: number }
 export interface Layout { positions: Record<string, Point>; viewport?: { x: number; y: number; zoom: number } | null }
@@ -39,6 +47,7 @@ export interface Rotation {
   calibration?: string
   source?: string
   nodes: Step[]
+  groups?: StepGroup[]
   layout: Layout
 }
 export interface BuildPreset { id: string; name: string; weapons: [string, string]; labels: [Record<string, string>, Record<string, string>]; sources: string[] }

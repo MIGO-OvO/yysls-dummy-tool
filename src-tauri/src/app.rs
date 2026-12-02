@@ -15,7 +15,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     thread,
@@ -1109,6 +1109,7 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
         })
         .collect();
     sync_hud(&app, rt, None);
+    let test_start_vk = 111 + rt.controls.test_start;
     let PreparedPlay {
         variant,
         protocol,
@@ -1122,6 +1123,7 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
     } = play;
     let app_for_emit = app.clone();
     thread::spawn(move || {
+        let _timer = engine::Timer::start();
         emit_telemetry(&app_for_emit);
         phase(&app, "play", "countdown", delay_ms as i64 * 1000, 0);
         let run_id = id();
@@ -1129,20 +1131,48 @@ fn launch_play(app: AppHandle, rt: &mut Runtime, play: PreparedPlay) -> Result<(
         let mut marker_count = None;
         let result = (|| -> Result<String> {
             engine::countdown(delay_ms, &cancel)?;
+            native::wait_key_released(test_start_vk, 250, &cancel);
+            if cancel.load(Ordering::Acquire) {
+                return Err("手动停止".into());
+            }
             if !target.focused() {
                 return Err("倒计时结束时目标窗口未在前台".into());
             }
+            let mut prepared = native::PreparedNative::new(target.clone(), &plan)?;
             let created_at = now();
             if let Ok(mut rt) = app.state::<AppState>().runtime.lock() {
                 rt.active_play_origin = Some(std::time::Instant::now());
             }
-            phase(&app, "play", "active", 0, 0);
-            let report = engine::execute(
-                &plan,
-                &mut native::Native(target.clone()),
-                &cancel,
-                |t, n| phase(&app, "play", "active", t, n),
-            );
+            struct PlayProgress {
+                elapsed_us: AtomicI64,
+                count: AtomicUsize,
+                active: AtomicBool,
+            }
+            let prog = Arc::new(PlayProgress {
+                elapsed_us: AtomicI64::new(0),
+                count: AtomicUsize::new(0),
+                active: AtomicBool::new(true),
+            });
+            let prog_rep = Arc::clone(&prog);
+            let app_rep = app.clone();
+            let reporter = thread::spawn(move || {
+                phase(&app_rep, "play", "active", 0, 0);
+                while prog_rep.active.load(Ordering::Acquire) {
+                    thread::sleep(std::time::Duration::from_millis(120));
+                    if !prog_rep.active.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let t = prog_rep.elapsed_us.load(Ordering::Relaxed);
+                    let n = prog_rep.count.load(Ordering::Relaxed);
+                    phase(&app_rep, "play", "active", t, n);
+                }
+            });
+            let report = engine::execute(&plan, &mut prepared, &cancel, |t, n| {
+                prog.elapsed_us.store(t, Ordering::Relaxed);
+                prog.count.store(n, Ordering::Relaxed);
+            });
+            prog.active.store(false, Ordering::Release);
+            let _ = reporter.join();
             let markers = {
                 let state = app.state::<AppState>();
                 let mut rt = state.runtime.lock().map_err(err)?;

@@ -73,6 +73,17 @@
     --coral-tint: #FFF1F2;
     --coral-line: #F8B7BC;
 
+    /* Amber & Teal (Combo Group Phase Accents) */
+    --amber: #D98218;
+    --amber-text: #9E5705;
+    --amber-tint: #FFF7EB;
+    --amber-line: #F6CF96;
+
+    --teal: #16988D;
+    --teal-text: #0E6E66;
+    --teal-tint: #EBFAF8;
+    --teal-line: #9CE0D8;
+
     /* Soft Diffused Shadows */
     --shadow-card: 0 2px 12px rgba(16, 24, 40, 0.045), 0 1px 2px rgba(16, 24, 40, 0.03);
     --shadow-float: 0 12px 32px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.08);
@@ -527,6 +538,82 @@
   .seq-row.drop-before { box-shadow: 0 -3px 0 var(--azure); }
   .seq-row.drop-after { box-shadow: 0 3px 0 var(--azure); }
 
+  /* Combo Groups & Multi-Drag */
+  .seq-group {
+    --g-accent: var(--azure);
+    --g-text: var(--azure-text);
+    --g-tint: var(--azure-tint);
+    --g-line: var(--azure-line);
+    border: 1.5px solid var(--g-line);
+    border-left: 4px solid var(--g-accent);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--g-tint) 42%, var(--panel));
+    transition: border-color .14s, box-shadow .14s, background-color .14s;
+  }
+  .seq-group.group-color-matcha, .group-swatch.group-color-matcha, .timeline-group-band.group-color-matcha { --g-accent: var(--matcha); --g-text: var(--matcha-text); --g-tint: var(--matcha-tint); --g-line: var(--matcha-line); }
+  .seq-group.group-color-iris, .group-swatch.group-color-iris, .timeline-group-band.group-color-iris { --g-accent: var(--iris); --g-text: var(--iris-text); --g-tint: var(--iris-tint); --g-line: var(--iris-line); }
+  .seq-group.group-color-amber, .group-swatch.group-color-amber, .timeline-group-band.group-color-amber { --g-accent: var(--amber); --g-text: var(--amber-text); --g-tint: var(--amber-tint); --g-line: var(--amber-line); }
+  .seq-group.group-color-coral, .group-swatch.group-color-coral, .timeline-group-band.group-color-coral { --g-accent: var(--coral); --g-text: var(--coral-text); --g-tint: var(--coral-tint); --g-line: var(--coral-line); }
+  .seq-group.group-color-teal, .group-swatch.group-color-teal, .timeline-group-band.group-color-teal { --g-accent: var(--teal); --g-text: var(--teal-text); --g-tint: var(--teal-tint); --g-line: var(--teal-line); }
+  .seq-group.selected { border-color: var(--g-accent); box-shadow: 0 3px 12px rgba(16, 24, 40, 0.08); }
+  .seq-group.playing { border-color: var(--matcha); }
+  .seq-group.dragging { opacity: .45; }
+  .seq-group.drop-before { box-shadow: 0 -3px 0 var(--azure); }
+  .seq-group.drop-after { box-shadow: 0 3px 0 var(--azure); }
+
+  .seq-group-head {
+    display: flex; align-items: center; gap: 6px; padding: 7px 10px;
+    border-bottom: 1px solid var(--g-line); background: var(--g-tint);
+    border-radius: 12px 12px 0 0; cursor: pointer;
+  }
+  .seq-group.collapsed .seq-group-head { border-bottom-color: transparent; border-radius: 12px; }
+  .group-collapse-btn {
+    border: 0; background: transparent; color: var(--g-text); width: 22px; height: 22px;
+    display: grid; place-items: center; border-radius: 6px; padding: 0;
+  }
+  .group-collapse-btn:hover { background: rgba(255, 255, 255, 0.7); }
+  .group-badge {
+    width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; flex: none;
+    background: var(--g-accent); color: #FFFFFF;
+  }
+  .group-name { font-size: var(--text-label); font-weight: 700; color: var(--g-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+  .group-name-input { padding: 2px 7px; font-size: var(--text-label); font-weight: 600; border-radius: 7px; max-width: 160px; }
+  .group-meta { font-size: var(--text-caption); color: var(--muted); white-space: nowrap; }
+  .group-actions { display: flex; align-items: center; gap: 2px; }
+  .group-actions .icon-button { width: 24px; height: 24px; border-color: transparent; background: transparent; color: var(--muted); }
+  .group-actions .icon-button:not(:disabled):hover { background: var(--panel); border-color: var(--border); color: var(--text); }
+  .seq-group-body { padding: 6px 8px 8px; }
+  .seq-group-preview { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 7px 10px; }
+  .seq-group-chip {
+    font-size: var(--text-caption); padding: 2px 8px; border-radius: 99px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--text); font-weight: 500;
+  }
+  .seq-group-chip.more { background: var(--soft); color: var(--muted); font-family: var(--font-mono); }
+
+  .drag-ghost-pill {
+    position: fixed; z-index: 50; pointer-events: none;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; border-radius: 99px;
+    background: var(--obsidian); color: #FFFFFF; font-size: var(--text-caption); font-weight: 600;
+    box-shadow: var(--shadow-float);
+  }
+  .group-color-swatches { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+  .group-swatch {
+    --g-accent: var(--azure);
+    width: 24px; height: 24px; border-radius: 99px; border: 2px solid transparent;
+    background: var(--g-accent); padding: 0; transition: transform .12s, box-shadow .12s;
+  }
+  .group-swatch:hover { transform: scale(1.08); }
+  .group-swatch.on { border-color: var(--obsidian); box-shadow: 0 0 0 2px #FFFFFF inset; }
+  .timeline-group-band {
+    --g-accent: var(--azure); --g-text: var(--azure-text); --g-tint: var(--azure-tint); --g-line: var(--azure-line);
+    position: absolute; top: 2px; height: 17px; z-index: 1;
+    border-radius: 5px; border: 1px solid var(--g-line); background: var(--g-tint); color: var(--g-text);
+    font-size: 11px; font-weight: 600; padding: 0 6px; text-align: left;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 15px;
+  }
+  .timeline-group-band:hover { border-color: var(--g-accent); }
+
   .seq-left { display: flex; align-items: center; gap: 5px; }
   .drag-handle {
     display: grid; place-items: center; width: 20px; height: 26px; padding: 0;
@@ -961,6 +1048,8 @@
     .sequence-header, .seq-row { grid-template-columns: 66px minmax(130px, 1fr) 78px 88px 72px; gap: 5px; }
     .seq-row { padding-inline: 8px; }
     .seq-op-top strong { max-width: 112px; }
+    .seq-group-head { flex-wrap: wrap; }
+    .group-name { max-width: 120px; }
     .seq-time code { font-size: var(--text-label); }
     .seq-actions .icon-button { width: 22px; height: 22px; }
     .number-wrap.compact input { width: 82px; padding: 3px 20px 3px 6px; font-size: var(--text-caption); }

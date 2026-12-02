@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
-  AlertTriangle, ArrowDown, ArrowRight, ArrowUp, CheckCircle2, ChevronsRight, Clipboard, Clock3,
-  Copy, Crosshair, Flag, GripVertical, Hourglass, Keyboard, Play, Plus, Repeat2, RotateCcw, RotateCw,
-  Scissors, Search, ShieldAlert, Swords, Trash2, X, Zap,
+  AlertTriangle, ArrowDown, ArrowRight, ArrowUp, CheckCircle2, ChevronDown, ChevronRight,
+  ChevronsRight, Clipboard, Clock3, Copy, Crosshair, Flag, GripVertical, Hourglass, Keyboard,
+  Layers, Play, Plus, Repeat2, RotateCcw, RotateCw, Scissors, Search, ShieldAlert, Swords,
+  Trash2, Ungroup, X, Zap,
 } from 'lucide-react'
-import type { Atom, AxisIssue, IssueMarker, Kind, Phase, Project, RunSummary, Step, Telemetry } from './types'
+import type { Atom, AxisIssue, GroupColor, IssueMarker, Kind, Phase, Project, RunSummary, Step, StepGroup, Telemetry } from './types'
 import { formatMarkerOffset, resolveMarkerTarget } from './markers'
 import {
-  batchEditGaps, batchEditRows, canBatch, diagnoseAxis, duplicate, editTime, endAt, fromSeconds,
-  gapAfter, insert, insertAtGap, link, removeNodes, reorderSequence, rowGapAfter, seconds,
-  setAtoms, setLoop, step, toSeconds, withNodes, type Mode,
+  batchEditGaps, batchEditRows, canBatch, createGroup, DEFAULT_GAP_US, DEFAULT_PRESS_US,
+  diagnoseAxis, duplicate, duplicateGroup, duplicateWithGroups, editTime, endAt, GROUP_COLORS,
+  fromSeconds, insert, insertAtGap, link, moveGroup, moveSelection, removeNodes,
+  reorderSequenceMulti, rowGapAfter, seconds, setAtoms, setLoop, step, toSeconds,
+  ungroupSteps, updateGroup, withRotation, type Mode,
 } from './timing'
 import { chordLabel, common, keyCode, recordingDefaults } from './keys'
 import { Button, Empty, Field, FieldGroup, IconButton, NumberField } from './ui'
@@ -25,6 +28,26 @@ const kinds: Record<Kind, string> = {
 }
 const isMovement = (n: Step) => n.action?.startsWith('move_') || n.atoms?.[0]?.op === 'move'
 const rowTone = (n: Step) => isMovement(n) ? 'tone-movement' : `tone-${n.kind}`
+const GROUP_COLOR_LABELS: Record<GroupColor, string> = {
+  azure: '天蓝', matcha: '抹茶', iris: '紫罗兰', amber: '琥珀', coral: '珊瑚', teal: '青碧',
+}
+
+interface DragState {
+  movingIds: string[]
+  movingSet: Set<string>
+  originGroupId?: string
+  isWholeGroup: boolean
+  label: string
+  dropEditableIdx: number
+  pointerX: number
+  pointerY: number
+  hoverBlockKey?: string
+  hoverPosition?: 'before' | 'after'
+}
+
+type SequenceBlock =
+  | { kind: 'step'; key: string; node: Step; nodeIdx: number; editableIdx: number }
+  | { kind: 'group'; key: string; group: StepGroup; items: { node: Step; nodeIdx: number; editableIdx: number }[]; startNodeIdx: number; endNodeIdx: number; startEditableIdx: number; endEditableIdx: number }
 
 interface Props {
   project: Project
@@ -47,10 +70,12 @@ export function Editor({
   markedRuns, liveMarkers, markerFocus, onUpdateRunMarkers,
 }: Props) {
   const { nodes } = project.rotation
+  const groups = project.rotation.groups ?? []
   const [selected, setSelected] = useState<string[]>(() => nodes.some(n => n.id === 'charge') ? ['charge'] : [])
   const [selectedGaps, setSelectedGaps] = useState<number[]>([])
   const [insertTargetGap, setInsertTargetGap] = useState<number | null>(null)
   const [editingGap, setEditingGap] = useState<number | null>(null)
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
   const [mode, setMode] = useSavedState<Mode>('timing-mode', 'push')
   const [batchOp, setBatchOp] = useSavedState<'set' | 'delta'>('batch-op', 'set')
   const [batchDuration, setBatchDuration] = useState('')
@@ -60,12 +85,14 @@ export function Editor({
   const [filter, setFilter] = useSavedState(`library-filter:${project.id}`, '')
   const [timelineZoom, setTimelineZoom] = useSavedState<1 | 2 | 4>('timeline-zoom', 1)
   const [timelineOpen, setTimelineOpen] = useSavedState('timeline-open', true)
-  const [dragState, setDragState] = useState<{ fromIndex: number; overIndex: number } | null>(null)
+  const [dragState, setDragState] = useState<DragState | null>(null)
 
   const listRef = useRef<HTMLDivElement>(null)
   const lastRowRef = useRef<string | null>(null)
   const lastGapRef = useRef<number | null>(null)
-  const clipboard = useRef<Step[]>([])
+  const clipboard = useRef<{ steps: Step[]; groups: StepGroup[] }>({ steps: [], groups: [] })
+  const dragRef = useRef<DragState | null>(null)
+  dragRef.current = dragState
 
   // Ensure selection stays valid when nodes change
   useEffect(() => {
@@ -73,11 +100,62 @@ export function Editor({
     setSelectedGaps(old => old.filter(idx => idx >= 0 && idx < nodes.length - 1))
   }, [nodes])
 
+  const selectedSet = useMemo(() => new Set(selected), [selected])
+  const selectedGapSet = useMemo(() => new Set(selectedGaps), [selectedGaps])
   const current = nodes.find(n => n.id === selected.at(-1))
   const currentIndex = nodes.findIndex(n => n === current)
-  const picked = nodes.filter(node => selected.includes(node.id))
+  const picked = useMemo(() => nodes.filter(node => selectedSet.has(node.id)), [nodes, selectedSet])
   const duration = nodes.at(-1)?.start_us ?? 0
   const issues = useMemo(() => diagnoseAxis(project), [project])
+  const issuesByStep = useMemo(() => {
+    const map = new Map<string, AxisIssue[]>()
+    for (const iss of issues) {
+      if (!iss.stepId) continue
+      const list = map.get(iss.stepId) ?? []
+      list.push(iss)
+      map.set(iss.stepId, list)
+    }
+    return map
+  }, [issues])
+  const groupsMap = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
+  const sequenceBlocks = useMemo<SequenceBlock[]>(() => {
+    const blocks: SequenceBlock[] = []
+    let i = 1
+    while (i < nodes.length - 1) {
+      const node = nodes[i]
+      const group = node.group_id ? groupsMap.get(node.group_id) : undefined
+      if (group) {
+        const items: { node: Step; nodeIdx: number; editableIdx: number }[] = []
+        const startNodeIdx = i
+        while (i < nodes.length - 1 && nodes[i].group_id === group.id) {
+          items.push({ node: nodes[i], nodeIdx: i, editableIdx: i - 1 })
+          i++
+        }
+        blocks.push({
+          kind: 'group',
+          key: `group-${group.id}`,
+          group,
+          items,
+          startNodeIdx,
+          endNodeIdx: i - 1,
+          startEditableIdx: startNodeIdx - 1,
+          endEditableIdx: i - 2,
+        })
+      } else {
+        blocks.push({ kind: 'step', key: `step-${node.id}`, node, nodeIdx: i, editableIdx: i - 1 })
+        i++
+      }
+    }
+    return blocks
+  }, [nodes, groupsMap])
+  const activeGroup = useMemo(() => {
+    if (!picked.length) return undefined
+    const gid = picked[0].group_id
+    if (!gid || !picked.every(n => n.group_id === gid)) return undefined
+    const totalInGroup = nodes.filter(n => n.kind !== 'start' && n.kind !== 'end' && n.group_id === gid).length
+    return totalInGroup === picked.length ? groupsMap.get(gid) : undefined
+  }, [picked, nodes, groupsMap])
+  const hasGroupedSelected = useMemo(() => picked.some(n => Boolean(n.group_id)), [picked])
   const errorCount = issues.filter(i => i.severity === 'error').length
   const warnCount = issues.filter(i => i.severity === 'warn').length
 
@@ -138,29 +216,31 @@ export function Editor({
   }, [markerFocus])
 
   const bindings = useMemo(() => ({ ...recordingDefaults, ...project.keymap.bindings }), [project.keymap.bindings])
-  const update = (list: Step[]) => commit(withNodes(project, link(list)))
+  const update = (list: Step[], nextGroups?: StepGroup[]) => commit(withRotation(project, link(list), nextGroups))
   const nodeChord = (n: Step) => n.kind === 'action' || n.recorded_chord?.length
     ? chordLabel(bindings[n.action ?? '']) : undefined
 
-  const append = (fragment: Step[]) => {
+  const append = (fragment: Step[], extraGroups?: StepGroup[]) => {
     const missing = fragment.filter(n => n.kind === 'action' && n.action && !(n.action in project.keymap.bindings) && n.action in bindings)
     const baseProject = missing.length
       ? { ...project, keymap: { ...project.keymap, bindings: { ...bindings, ...project.keymap.bindings } } }
       : project
+    const nextGroups = extraGroups?.length ? [...groups, ...extraGroups] : groups
     if (insertTargetGap !== null) {
-      commit(withNodes(baseProject, link(insertAtGap(nodes, insertTargetGap, fragment))))
+      commit(withRotation(baseProject, link(insertAtGap(nodes, insertTargetGap, fragment)), nextGroups))
       setInsertTargetGap(null)
     } else {
-      commit(withNodes(baseProject, link(insert(nodes, selected.at(-1), fragment))))
+      const anchorId = selected.length ? selected.at(-1) : nodes[nodes.length - 2]?.id
+      commit(withRotation(baseProject, link(insert(nodes, anchorId, fragment)), nextGroups))
     }
-    setSelected([fragment[0].id])
+    setSelected(fragment.map(n => n.id))
     setSelectedGaps([])
   }
 
   const actionStep = (key: string, label: string) => {
     const chord = bindings[key]
     const dur = chord?.length === 1 && chord[0].startsWith('Wheel') ? 0
-      : key.startsWith('charge') || key.startsWith('move_') ? 500_000 : 60_000
+      : key.startsWith('charge') || key.startsWith('move_') ? 500_000 : DEFAULT_PRESS_US
     const n = step('action', label, 0, dur)
     n.action = key
     return n
@@ -169,22 +249,22 @@ export function Editor({
   const add = (kind: Kind) => {
     if (kind === 'wait') append([step(kind, '等待', 0, 500_000)])
     if (kind === 'combo') {
-      const n = step(kind, '组合输入', 0, 60_000)
+      const n = step(kind, '组合输入', 0, DEFAULT_PRESS_US)
       n.literal_input = true
       n.atoms = [
         { at_us: 0, order: 0, op: 'down', code: 'K162' },
         { at_us: 0, order: 1, op: 'down', code: 'K69' },
-        { at_us: 60_000, order: 2, op: 'up', code: 'K69' },
-        { at_us: 60_000, order: 3, op: 'up', code: 'K162' },
+        { at_us: DEFAULT_PRESS_US, order: 2, op: 'up', code: 'K69' },
+        { at_us: DEFAULT_PRESS_US, order: 3, op: 'up', code: 'K162' },
       ]
       append([n])
     }
     if (kind === 'loop') {
-      const picks = nodes.filter(n => selected.includes(n.id) && ['wait', 'action', 'combo'].includes(n.kind))
+      const picks = nodes.filter(n => selectedSet.has(n.id) && ['wait', 'action', 'combo'].includes(n.kind))
       const body = duplicate(picks.length ? picks : [actionStep('light', '轻击')])
-        .map(n => ({ ...n, start_us: n.start_us - (picks[0]?.start_us ?? 0) }))
+        .map(n => ({ ...n, start_us: n.start_us - (picks[0]?.start_us ?? 0), group_id: undefined }))
       const span = Math.max(...body.map(endAt))
-      const n = { ...step(kind, '循环片段', 0, span * 2 + 200_000), body, count: 2, gap_us: 200_000 }
+      const n = { ...step(kind, '循环片段', 0, span * 2 + DEFAULT_GAP_US), body, count: 2, gap_us: DEFAULT_GAP_US }
       append([n])
     }
   }
@@ -197,12 +277,28 @@ export function Editor({
     }
   }
 
+  function groupSelected() {
+    const res = createGroup(nodes, groups, selected)
+    update(res.nodes, res.groups)
+    setSelected(res.nodes.filter(n => n.group_id === res.group.id).map(n => n.id))
+  }
+
+  function ungroupSelected() {
+    const gids = [...new Set(picked.map(n => n.group_id).filter((g): g is string => Boolean(g)))]
+    if (!gids.length) return
+    const res = ungroupSteps(nodes, groups, gids)
+    update(res.nodes, res.groups)
+  }
+
   function copySelected() {
-    clipboard.current = nodes.filter(n => selected.includes(n.id) && !['start', 'end'].includes(n.kind))
+    const items = nodes.filter(n => selectedSet.has(n.id) && !['start', 'end'].includes(n.kind))
+    clipboard.current = duplicateWithGroups(items, nodes, groups)
   }
 
   function pasteClipboard() {
-    if (clipboard.current.length) append(duplicate(clipboard.current))
+    if (!clipboard.current.steps.length) return
+    const fresh = duplicateWithGroups(clipboard.current.steps, clipboard.current.steps, clipboard.current.groups)
+    append(fresh.steps, fresh.groups)
   }
 
   useEffect(() => {
@@ -214,6 +310,13 @@ export function Editor({
           case 'y': e.preventDefault(); redo(); break
           case 'c': copySelected(); break
           case 'v': e.preventDefault(); guard(pasteClipboard); break
+          case 'g':
+            if (selected.length) {
+              e.preventDefault()
+              if (e.shiftKey) guard(ungroupSelected)
+              else guard(groupSelected)
+            }
+            break
           case 'a':
             e.preventDefault()
             setSelected(nodes.slice(1, -1).map(n => n.id))
@@ -228,39 +331,56 @@ export function Editor({
       if (e.key === 'Escape') {
         setInsertTargetGap(null)
         setEditingGap(null)
+        setEditingGroupId(null)
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   })
 
-  // Pointer-based row drag-and-drop reorder
+  // Pointer-based single/multi-step & group drag-and-drop reorder
   useEffect(() => {
     if (!dragState) return
     const onMove = (e: PointerEvent) => {
       const container = listRef.current
       if (!container) return
-      const rows = [...container.querySelectorAll<HTMLElement>('[data-seq-row]')]
-      if (!rows.length) return
-      let targetIdx = dragState.fromIndex
+      const targets = [...container.querySelectorAll<HTMLElement>('[data-drop-target]')]
+      if (!targets.length) return
+      let bestEl = targets[0]
       let bestDist = Infinity
-      for (const el of rows) {
-        const idx = Number(el.dataset.seqRow)
+      for (const el of targets) {
         const rect = el.getBoundingClientRect()
-        const mid = rect.top + rect.height / 2
-        const dist = Math.abs(e.clientY - mid)
+        const dist = e.clientY < rect.top ? rect.top - e.clientY : e.clientY > rect.bottom ? e.clientY - rect.bottom : 0
         if (dist < bestDist) {
           bestDist = dist
-          targetIdx = idx
+          bestEl = el
         }
       }
-      if (targetIdx !== dragState.overIndex) {
-        setDragState(prev => prev ? { ...prev, overIndex: targetIdx } : null)
-      }
+      const rect = bestEl.getBoundingClientRect()
+      const pos: 'before' | 'after' = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      const startEdit = Number(bestEl.dataset.startEdit)
+      const endEdit = Number(bestEl.dataset.endEdit)
+      const dropEditableIdx = pos === 'before' ? startEdit : endEdit + 1
+      const hoverBlockKey = bestEl.dataset.dropTarget
+      setDragState(prev => prev ? {
+        ...prev,
+        pointerX: e.clientX,
+        pointerY: e.clientY,
+        dropEditableIdx,
+        hoverBlockKey,
+        hoverPosition: pos,
+      } : null)
     }
     const onUp = () => {
-      if (dragState.overIndex !== dragState.fromIndex) {
-        guard(() => update(reorderSequence(nodes, dragState.fromIndex, dragState.overIndex)))
+      const cur = dragRef.current
+      if (cur) {
+        guard(() => {
+          const res = reorderSequenceMulti(nodes, cur.movingIds, cur.dropEditableIdx, groups)
+          const beforeSig = nodes.map(n => `${n.id}:${n.group_id ?? ''}`).join('|')
+          const afterSig = res.nodes.map(n => `${n.id}:${n.group_id ?? ''}`).join('|')
+          if (beforeSig !== afterSig) update(res.nodes, res.groups)
+          setSelected(cur.movingIds)
+        })
       }
       setDragState(null)
     }
@@ -273,6 +393,27 @@ export function Editor({
       window.removeEventListener('pointercancel', onUp)
     }
   })
+
+  useEffect(() => {
+    if (!dragState) return
+    let raf = 0
+    const tick = () => {
+      const container = listRef.current
+      const cur = dragRef.current
+      if (container && cur) {
+        const rect = container.getBoundingClientRect()
+        const margin = 44
+        if (cur.pointerY < rect.top + margin) {
+          container.scrollTop -= Math.max(4, Math.round((rect.top + margin - cur.pointerY) * 0.35))
+        } else if (cur.pointerY > rect.bottom - margin) {
+          container.scrollTop += Math.max(4, Math.round((cur.pointerY - (rect.bottom - margin)) * 0.35))
+        }
+      }
+      raf = window.requestAnimationFrame(tick)
+    }
+    raf = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(raf)
+  }, [Boolean(dragState)])
 
   const selectRow = (stepId: string, e?: MouseEvent) => {
     setSelectedGaps([])
@@ -353,6 +494,199 @@ export function Editor({
 
   const editableSteps = nodes.slice(1, -1)
   const showBatchBar = selected.length > 1 || selectedGaps.length > 0
+  const allCollapsed = groups.length > 0 && groups.every(g => g.collapsed)
+
+  const toggleAllGroups = () => {
+    const nextCollapsed = !allCollapsed
+    commit({
+      ...project,
+      rotation: { ...project.rotation, groups: groups.map(g => ({ ...g, collapsed: nextCollapsed })) },
+    })
+  }
+
+  const renderGap = (gapIdx: number) => {
+    const gapUs = rowGapAfter(nodes, gapIdx)
+    const gapSelected = selectedGapSet.has(gapIdx)
+    const gapOverlap = gapIdx > 0 && gapIdx < nodes.length - 2 && gapUs < 0
+    return (
+      <div
+        key={`gap-${gapIdx}`}
+        className={`gap-connector ${gapSelected ? 'selected' : ''} ${gapOverlap ? 'overlap' : ''} ${insertTargetGap === gapIdx ? 'inserting' : ''}`}
+        data-gap-index={gapIdx}
+        onClick={e => selectGap(gapIdx, e)}
+        onDoubleClick={e => { e.stopPropagation(); setEditingGap(gapIdx) }}
+      >
+        <span className="spine-line" aria-hidden="true" />
+        {editingGap === gapIdx ? (
+          <div className="gap-inline-edit" onClick={e => e.stopPropagation()}>
+            <NumberField
+              compact
+              ariaLabel={`编辑第 ${gapIdx + 1} 处间隔`}
+              unit="s"
+              value={toSeconds(gapUs)}
+              onValue={v => {
+                guard(() => update(batchEditGaps(nodes, [gapIdx], 'set', fromSeconds(v), mode)))
+                setEditingGap(null)
+              }}
+            />
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={`gap-pill ${gapSelected ? 'selected' : ''} ${gapOverlap ? 'overlap' : ''}`}
+            title="点击选中连接间隔，双击就地改时间；Ctrl/Shift 多选"
+          >
+            <span className="gap-arrow" aria-hidden="true">│</span>
+            <span>{gapUs < 0 ? `重叠 ${seconds(gapUs)} s` : gapUs === 0 ? '紧接 0.000 s' : `间隔 +${seconds(gapUs)} s`}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="gap-insert-btn"
+          title="在此连接线位置插入招式"
+          onClick={e => { e.stopPropagation(); setInsertTargetGap(cur => cur === gapIdx ? null : gapIdx) }}
+        >
+          <Plus size={11} />插入
+        </button>
+      </div>
+    )
+  }
+
+  const renderStepRow = (nextStep: Step, nodeIdx: number, editableIdx: number, dropKey?: string) => {
+    const isRowSelected = selectedSet.has(nextStep.id)
+    const isPlayingRow = (telemetry.state === 'playing' && telemetry.step_index === nodeIdx)
+      || (phase?.kind === 'play' && phase.state === 'active' && phase.elapsed_us >= nextStep.start_us && phase.elapsed_us <= endAt(nextStep))
+    const stepIssues = issuesByStep.get(nextStep.id) ?? []
+    const stepMarkers = markersByStep.get(nextStep.id) ?? []
+    const StepIcon = symbols[nextStep.kind]
+    const isDraggingRow = Boolean(dragState?.movingSet.has(nextStep.id))
+    const dropPos = dropKey && dragState?.hoverBlockKey === dropKey ? dragState.hoverPosition : undefined
+
+    return (
+      <div
+        key={nextStep.id}
+        data-seq-row={nodeIdx}
+        data-step-id={nextStep.id}
+        {...(dropKey ? { 'data-drop-target': dropKey, 'data-start-edit': editableIdx, 'data-end-edit': editableIdx } : {})}
+        className={`seq-row ${rowTone(nextStep)} ${isRowSelected ? 'selected' : ''} ${isPlayingRow ? 'playing' : ''} ${stepMarkers.length > 0 ? 'marked' : ''} ${isDraggingRow ? 'dragging' : ''} ${dropPos === 'before' ? 'drop-before' : dropPos === 'after' ? 'drop-after' : ''}`}
+        onClick={e => selectRow(nextStep.id, e)}
+      >
+        <div className="seq-left">
+          <button
+            type="button"
+            className="drag-handle"
+            aria-label={`拖动排序 ${nextStep.label}`}
+            title={isRowSelected && selected.length > 1 ? `按住拖动已选 ${selected.length} 个步骤` : '按住上下拖动调整顺序，将携带时长与间隔重算时刻'}
+            onPointerDown={e => {
+              e.preventDefault()
+              e.stopPropagation()
+              const dragMultiple = isRowSelected && selected.length > 1
+              const movingIds = dragMultiple ? editableSteps.filter(n => selectedSet.has(n.id)).map(n => n.id) : [nextStep.id]
+              if (!dragMultiple) {
+                setSelected([nextStep.id])
+                lastRowRef.current = nextStep.id
+              }
+              setDragState({
+                movingIds,
+                movingSet: new Set(movingIds),
+                originGroupId: dragMultiple ? undefined : nextStep.group_id,
+                isWholeGroup: false,
+                label: dragMultiple ? `已选 ${movingIds.length} 个步骤` : nextStep.label,
+                dropEditableIdx: editableIdx,
+                pointerX: e.clientX,
+                pointerY: e.clientY,
+              })
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <GripVertical size={14} />
+          </button>
+          <input
+            type="checkbox"
+            aria-label={`选择 ${nextStep.label}`}
+            checked={isRowSelected}
+            onChange={() => {}}
+            onClick={e => { e.stopPropagation(); selectRow(nextStep.id, { ...e, ctrlKey: true } as unknown as MouseEvent) }}
+          />
+          <code className="seq-num">{String(nodeIdx).padStart(2, '0')}</code>
+        </div>
+
+        <div className="seq-op">
+          <span className={`seq-badge ${rowTone(nextStep)}`}><StepIcon size={13} /></span>
+          <div className="seq-op-text">
+            <div className="seq-op-top">
+              <strong title={nextStep.label}>{nextStep.label}</strong>
+              {nodeChord(nextStep) && <kbd>{nodeChord(nextStep)}</kbd>}
+              {nextStep.kind === 'loop' && <kbd>×{nextStep.count}</kbd>}
+              {(nextStep.kind === 'action' || (nextStep.kind === 'combo' && !nextStep.literal_input)) && (
+                <DirectionPad
+                  compact
+                  keymap={project.keymap}
+                  direction={nextStep.direction}
+                  dirLeadUs={nextStep.dir_lead_us}
+                  label={`设置 ${nextStep.label} 的同时方向`}
+                  onChange={(direction, dir_lead_us) => guard(() => update(
+                    nodes.map(n => n.id === nextStep.id ? { ...n, direction, dir_lead_us } : n),
+                  ))}
+                />
+              )}
+              {stepIssues.some(iss => iss.severity === 'error') && (
+                <span className="row-flag err" title={stepIssues.map(x => x.title).join('；')}><ShieldAlert size={12} /></span>
+              )}
+              {!stepIssues.some(iss => iss.severity === 'error') && stepIssues.length > 0 && (
+                <span className="row-flag warn" title={stepIssues.map(x => x.title).join('；')}><AlertTriangle size={12} /></span>
+              )}
+              {stepMarkers.length > 0 && (
+                <span className="row-flag mark" title={stepMarkers.map(x => `问题点 #${x.order} @ ${seconds(x.marker.at_us)} s${x.marker.note ? `：${x.marker.note}` : ''}`).join('；')}>
+                  <Flag size={11} />
+                  {stepMarkers.length > 1 ? `×${stepMarkers.length}` : `${seconds(stepMarkers[0].marker.at_us)}s`}
+                </span>
+              )}
+            </div>
+            <small>
+              {isMovement(nextStep) ? '移动' : kinds[nextStep.kind]}
+              {nextStep.weapon != null ? ` · ${project.build.weapons[nextStep.weapon]}` : ''}
+              {(nextStep.animation_us ?? 0) > nextStep.duration_us ? ` · 后摇占用 ${seconds(nextStep.animation_us ?? 0)}s` : ''}
+            </small>
+          </div>
+        </div>
+
+        <div className="seq-time">
+          <code>{seconds(nextStep.start_us)} <small>s</small></code>
+        </div>
+
+        <div className="seq-dur" onClick={e => e.stopPropagation()}>
+          {['action', 'combo', 'wait'].includes(nextStep.kind) ? (
+            <NumberField
+              compact
+              ariaLabel={`${nextStep.label} 按下时长`}
+              unit="s"
+              min={0}
+              value={toSeconds(nextStep.duration_us)}
+              onValue={val => guard(() => update(editTime(nodes, nodeIdx, 'duration', fromSeconds(val), mode)))}
+            />
+          ) : (
+            <code className="seq-loop-dur">{seconds(nextStep.duration_us)} s</code>
+          )}
+        </div>
+
+        <div className="seq-actions" onClick={e => e.stopPropagation()}>
+          <IconButton label={`上移 ${nextStep.label}`} disabled={nodeIdx <= 1}
+            onClick={() => guard(() => {
+              const res = moveSelection(nodes, groups, [nextStep.id], 'up')
+              update(res.nodes, res.groups)
+            })}><ArrowUp size={13} /></IconButton>
+          <IconButton label={`下移 ${nextStep.label}`} disabled={nodeIdx >= nodes.length - 2}
+            onClick={() => guard(() => {
+              const res = moveSelection(nodes, groups, [nextStep.id], 'down')
+              update(res.nodes, res.groups)
+            })}><ArrowDown size={13} /></IconButton>
+          <IconButton label={`删除 ${nextStep.label}`}
+            onClick={() => guard(() => update(removeNodes(nodes, [nextStep.id])))}><Trash2 size={13} /></IconButton>
+        </div>
+      </div>
+    )
+  }
 
   return <>
     <div className="editor">
@@ -420,7 +754,11 @@ export function Editor({
           <span className="spacer" />
           <Button onClick={() => { setSelected(editableSteps.map(n => n.id)); setSelectedGaps([]) }} disabled={!editableSteps.length}>全选操作</Button>
           <Button onClick={() => { setSelected([]); setSelectedGaps(Array.from({ length: Math.max(0, nodes.length - 1) }, (_, i) => i)) }} disabled={nodes.length < 2}>全选间隔</Button>
+          {groups.length > 0 && <Button onClick={toggleAllGroups}>{allCollapsed ? '全部展开' : '全部折叠'}</Button>}
           {(selected.length > 0 || selectedGaps.length > 0) && <Button onClick={() => { setSelected([]); setSelectedGaps([]) }}>清空</Button>}
+          <i className="v-divider" />
+          <IconButton label="设为连招组 (Ctrl+G)" onClick={() => guard(groupSelected)} disabled={!selected.length}><Layers size={15} /></IconButton>
+          <IconButton label="取消组合 (Ctrl+Shift+G)" onClick={() => guard(ungroupSelected)} disabled={!hasGroupedSelected}><Ungroup size={15} /></IconButton>
           <i className="v-divider" />
           <IconButton label="撤销" disabled={!canUndo} onClick={undo}><RotateCcw size={15} /></IconButton>
           <IconButton label="重做" disabled={!canRedo} onClick={redo}><RotateCw size={15} /></IconButton>
@@ -445,170 +783,156 @@ export function Editor({
             <code>0.000 s</code>
           </div>
 
-          {nodes.slice(0, -1).map((node, i) => {
-            const gapUs = rowGapAfter(nodes, i)
-            const gapSelected = selectedGaps.includes(i)
-            const gapOverlap = i > 0 && i < nodes.length - 2 && gapUs < 0
-            const nextStep = nodes[i + 1]
-            const isNextEditable = i + 1 < nodes.length - 1
-            const isRowSelected = isNextEditable && selected.includes(nextStep.id)
-            const isPlayingRow = isNextEditable && (
-              (telemetry.state === 'playing' && telemetry.step_index === i + 1)
-              || (phase?.kind === 'play' && phase.state === 'active' && phase.elapsed_us >= nextStep.start_us && phase.elapsed_us <= endAt(nextStep))
-            )
-            const stepIssues = isNextEditable ? issues.filter(iss => iss.stepId === nextStep.id) : []
-            const stepMarkers = isNextEditable ? (markersByStep.get(nextStep.id) ?? []) : []
-            const stepIcon = isNextEditable ? symbols[nextStep.kind] : Crosshair
-            const StepIcon = stepIcon
-            const dropTargetHere = dragState && dragState.overIndex === i + 1 && dragState.fromIndex !== i + 1
+          {sequenceBlocks.map((block, bIdx) => {
+            const beforeGapIdx = block.kind === 'step' ? block.nodeIdx - 1 : block.startNodeIdx - 1
+            if (block.kind === 'step') {
+              return <div key={block.key}>
+                {renderGap(beforeGapIdx)}
+                {renderStepRow(block.node, block.nodeIdx, block.editableIdx, block.key)}
+              </div>
+            }
+            const { group, items } = block
+            const color = group.color ?? 'azure'
+            const groupStartUs = items[0].node.start_us
+            const groupEndUs = Math.max(...items.map(it => endAt(it.node)))
+            const groupSpanUs = Math.max(0, groupEndUs - groupStartUs)
+            const isGroupSelected = items.every(it => selectedSet.has(it.node.id)) && picked.length === items.length
+            const isGroupDragging = Boolean(dragState && items.every(it => dragState.movingSet.has(it.node.id)))
+            const canDropOnWrapper = Boolean(dragState && (dragState.isWholeGroup || dragState.movingIds.length > 1 || dragState.originGroupId !== group.id || group.collapsed))
+            const dropPos = canDropOnWrapper && dragState?.hoverBlockKey === block.key ? dragState.hoverPosition : undefined
+            const groupErrors = items.reduce((n, it) => n + (issuesByStep.get(it.node.id)?.filter(x => x.severity === 'error').length ?? 0), 0)
+            const groupWarns = items.reduce((n, it) => n + (issuesByStep.get(it.node.id)?.filter(x => x.severity === 'warn').length ?? 0), 0)
+            const groupMarkers = items.reduce((n, it) => n + (markersByStep.get(it.node.id)?.length ?? 0), 0)
+            const isPlayingGroup = items.some((it) => (
+              (telemetry.state === 'playing' && telemetry.step_index === it.nodeIdx)
+              || (phase?.kind === 'play' && phase.state === 'active' && phase.elapsed_us >= it.node.start_us && phase.elapsed_us <= endAt(it.node))
+            ))
 
-            return <div key={node.id + '-seg'}>
+            return <div key={block.key}>
+              {renderGap(beforeGapIdx)}
               <div
-                className={`gap-connector ${gapSelected ? 'selected' : ''} ${gapOverlap ? 'overlap' : ''} ${insertTargetGap === i ? 'inserting' : ''}`}
-                data-gap-index={i}
-                onClick={e => selectGap(i, e)}
-                onDoubleClick={e => { e.stopPropagation(); setEditingGap(i) }}
+                data-group-id={group.id}
+                {...(canDropOnWrapper ? { 'data-drop-target': block.key, 'data-start-edit': block.startEditableIdx, 'data-end-edit': block.endEditableIdx } : {})}
+                className={`seq-group group-color-${color} ${group.collapsed ? 'collapsed' : ''} ${isGroupSelected ? 'selected' : ''} ${isPlayingGroup ? 'playing' : ''} ${isGroupDragging ? 'dragging' : ''} ${dropPos === 'before' ? 'drop-before' : dropPos === 'after' ? 'drop-after' : ''}`}
               >
-                <span className="spine-line" aria-hidden="true" />
-                {editingGap === i ? (
-                  <div className="gap-inline-edit" onClick={e => e.stopPropagation()}>
-                    <NumberField
-                      compact
-                      ariaLabel={`编辑第 ${i + 1} 处间隔`}
-                      unit="s"
-                      value={toSeconds(gapUs)}
-                      onValue={v => {
-                        guard(() => update(batchEditGaps(nodes, [i], 'set', fromSeconds(v), mode)))
-                        setEditingGap(null)
-                      }}
-                    />
-                  </div>
-                ) : (
+                <div
+                  className="seq-group-head"
+                  onClick={() => {
+                    setSelectedGaps([])
+                    setInsertTargetGap(null)
+                    setSelected(items.map(it => it.node.id))
+                    lastRowRef.current = items.at(-1)?.node.id ?? null
+                  }}
+                >
                   <button
                     type="button"
-                    className={`gap-pill ${gapSelected ? 'selected' : ''} ${gapOverlap ? 'overlap' : ''}`}
-                    title="点击选中连接间隔，双击就地改时间；Ctrl/Shift 多选"
+                    className="drag-handle"
+                    aria-label={`拖动连招组 ${group.name}`}
+                    title="按住拖动整组调整顺序"
+                    onPointerDown={e => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      const movingIds = items.map(it => it.node.id)
+                      setSelected(movingIds)
+                      setDragState({
+                        movingIds,
+                        movingSet: new Set(movingIds),
+                        originGroupId: group.id,
+                        isWholeGroup: true,
+                        label: `连招组「${group.name}」· ${items.length} 步`,
+                        dropEditableIdx: block.startEditableIdx,
+                        pointerX: e.clientX,
+                        pointerY: e.clientY,
+                      })
+                    }}
+                    onClick={e => e.stopPropagation()}
                   >
-                    <span className="gap-arrow" aria-hidden="true">│</span>
-                    <span>{gapUs < 0 ? `重叠 ${seconds(gapUs)} s` : gapUs === 0 ? '紧接 0.000 s' : `间隔 +${seconds(gapUs)} s`}</span>
+                    <GripVertical size={14} />
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="gap-insert-btn"
-                  title="在此连接线位置插入招式"
-                  onClick={e => { e.stopPropagation(); setInsertTargetGap(cur => cur === i ? null : i) }}
-                >
-                  <Plus size={11} />插入
-                </button>
-              </div>
-
-              {isNextEditable && (
-                <div
-                  data-seq-row={i + 1}
-                  data-step-id={nextStep.id}
-                  className={`seq-row ${rowTone(nextStep)} ${isRowSelected ? 'selected' : ''} ${isPlayingRow ? 'playing' : ''} ${stepMarkers.length > 0 ? 'marked' : ''} ${dragState?.fromIndex === i + 1 ? 'dragging' : ''} ${dropTargetHere ? (dragState.fromIndex < i + 1 ? 'drop-after' : 'drop-before') : ''}`}
-                  onClick={e => selectRow(nextStep.id, e)}
-                >
-                  <div className="seq-left">
-                    <button
-                      type="button"
-                      className="drag-handle"
-                      aria-label={`拖动排序 ${nextStep.label}`}
-                      title="按住上下拖动调整顺序，将携带时长与间隔重算时刻"
-                      onPointerDown={e => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setDragState({ fromIndex: i + 1, overIndex: i + 1 })
-                      }}
-                      onClick={e => e.stopPropagation()}
-                    >
-                      <GripVertical size={14} />
-                    </button>
+                  <button
+                    type="button"
+                    className="group-collapse-btn"
+                    aria-label={group.collapsed ? `展开 ${group.name}` : `折叠 ${group.name}`}
+                    onClick={e => {
+                      e.stopPropagation()
+                      commit({ ...project, rotation: { ...project.rotation, groups: updateGroup(groups, group.id, { collapsed: !group.collapsed }) } })
+                    }}
+                  >
+                    {group.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                  </button>
+                  <span className="group-badge"><Layers size={12} /></span>
+                  {editingGroupId === group.id ? (
                     <input
-                      type="checkbox"
-                      aria-label={`选择 ${nextStep.label}`}
-                      checked={isRowSelected}
-                      onChange={() => {}}
-                      onClick={e => { e.stopPropagation(); selectRow(nextStep.id, { ...e, ctrlKey: true } as unknown as MouseEvent) }}
+                      className="group-name-input"
+                      autoFocus
+                      defaultValue={group.name}
+                      onClick={e => e.stopPropagation()}
+                      onBlur={e => {
+                        const v = e.target.value.trim()
+                        if (v && v !== group.name) {
+                          commit({ ...project, rotation: { ...project.rotation, groups: updateGroup(groups, group.id, { name: v }) } })
+                        }
+                        setEditingGroupId(null)
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') e.currentTarget.blur()
+                        if (e.key === 'Escape') { e.stopPropagation(); setEditingGroupId(null) }
+                      }}
                     />
-                    <code className="seq-num">{String(i + 1).padStart(2, '0')}</code>
-                  </div>
-
-                  <div className="seq-op">
-                    <span className={`seq-badge ${rowTone(nextStep)}`}><StepIcon size={13} /></span>
-                    <div className="seq-op-text">
-                      <div className="seq-op-top">
-                        <strong title={nextStep.label}>{nextStep.label}</strong>
-                        {nodeChord(nextStep) && <kbd>{nodeChord(nextStep)}</kbd>}
-                        {nextStep.kind === 'loop' && <kbd>×{nextStep.count}</kbd>}
-                        {(nextStep.kind === 'action' || (nextStep.kind === 'combo' && !nextStep.literal_input)) && (
-                          <DirectionPad
-                            compact
-                            keymap={project.keymap}
-                            direction={nextStep.direction}
-                            dirLeadUs={nextStep.dir_lead_us}
-                            label={`设置 ${nextStep.label} 的同时方向`}
-                            onChange={(direction, dir_lead_us) => guard(() => update(
-                              nodes.map(n => n.id === nextStep.id ? { ...n, direction, dir_lead_us } : n),
-                            ))}
-                          />
-                        )}
-                        {stepIssues.some(iss => iss.severity === 'error') && (
-                          <span className="row-flag err" title={stepIssues.map(x => x.title).join('；')}><ShieldAlert size={12} /></span>
-                        )}
-                        {!stepIssues.some(iss => iss.severity === 'error') && stepIssues.length > 0 && (
-                          <span className="row-flag warn" title={stepIssues.map(x => x.title).join('；')}><AlertTriangle size={12} /></span>
-                        )}
-                        {stepMarkers.length > 0 && (
-                          <span
-                            className="row-flag mark"
-                            title={stepMarkers.map(x => `问题点 #${x.order} @ ${seconds(x.marker.at_us)} s${x.marker.note ? `：${x.marker.note}` : ''}`).join('；')}
-                          >
-                            <Flag size={11} />
-                            {stepMarkers.length > 1 ? `×${stepMarkers.length}` : `${seconds(stepMarkers[0].marker.at_us)}s`}
-                          </span>
-                        )}
-                      </div>
-                      <small>
-                        {isMovement(nextStep) ? '移动' : kinds[nextStep.kind]}
-                        {nextStep.weapon != null ? ` · ${project.build.weapons[nextStep.weapon]}` : ''}
-                        {(nextStep.animation_us ?? 0) > nextStep.duration_us ? ` · 后摇占用 ${seconds(nextStep.animation_us ?? 0)}s` : ''}
-                      </small>
-                    </div>
-                  </div>
-
-                  <div className="seq-time">
-                    <code>{seconds(nextStep.start_us)} <small>s</small></code>
-                  </div>
-
-                  <div className="seq-dur" onClick={e => e.stopPropagation()}>
-                    {['action', 'combo', 'wait'].includes(nextStep.kind) ? (
-                      <NumberField
-                        compact
-                        ariaLabel={`${nextStep.label} 按下时长`}
-                        unit="s"
-                        min={0}
-                        value={toSeconds(nextStep.duration_us)}
-                        onValue={val => guard(() => update(editTime(nodes, i + 1, 'duration', fromSeconds(val), mode)))}
-                      />
-                    ) : (
-                      <code className="seq-loop-dur">{seconds(nextStep.duration_us)} s</code>
-                    )}
-                  </div>
-
-                  <div className="seq-actions" onClick={e => e.stopPropagation()}>
-                    <IconButton label={`上移 ${nextStep.label}`} disabled={i + 1 <= 1}
-                      onClick={() => guard(() => update(reorderSequence(nodes, i + 1, i)))}><ArrowUp size={13} /></IconButton>
-                    <IconButton label={`下移 ${nextStep.label}`} disabled={i + 1 >= nodes.length - 2}
-                      onClick={() => guard(() => update(reorderSequence(nodes, i + 1, i + 2)))}><ArrowDown size={13} /></IconButton>
-                    <IconButton label={`删除 ${nextStep.label}`}
-                      onClick={() => guard(() => update(removeNodes(nodes, [nextStep.id])))}><Trash2 size={13} /></IconButton>
+                  ) : (
+                    <strong className="group-name" title="双击重命名连招组" onDoubleClick={e => { e.stopPropagation(); setEditingGroupId(group.id) }}>
+                      {group.name}
+                    </strong>
+                  )}
+                  <code className="group-meta">{items.length} 步 · {seconds(groupStartUs)}–{seconds(groupEndUs)} s · 净长 {seconds(groupSpanUs)} s</code>
+                  {group.collapsed && groupErrors > 0 && <span className="row-flag err" title={`${groupErrors} 项冲突`}><ShieldAlert size={12} /></span>}
+                  {group.collapsed && !groupErrors && groupWarns > 0 && <span className="row-flag warn" title={`${groupWarns} 项提示`}><AlertTriangle size={12} /></span>}
+                  {group.collapsed && groupMarkers > 0 && <span className="row-flag mark"><Flag size={11} />×{groupMarkers}</span>}
+                  <span className="spacer" />
+                  <div className="group-actions" onClick={e => e.stopPropagation()}>
+                    <IconButton label={`上移连招组 ${group.name}`} disabled={bIdx === 0} onClick={() => guard(() => {
+                      const res = moveGroup(nodes, groups, group.id, 'up')
+                      update(res.nodes, res.groups)
+                    })}><ArrowUp size={13} /></IconButton>
+                    <IconButton label={`下移连招组 ${group.name}`} disabled={bIdx === sequenceBlocks.length - 1} onClick={() => guard(() => {
+                      const res = moveGroup(nodes, groups, group.id, 'down')
+                      update(res.nodes, res.groups)
+                    })}><ArrowDown size={13} /></IconButton>
+                    <IconButton label={`复制连招组 ${group.name}`} onClick={() => guard(() => {
+                      const res = duplicateGroup(nodes, groups, group.id)
+                      update(res.nodes, res.groups)
+                      setSelected(res.newStepIds)
+                    })}><Copy size={13} /></IconButton>
+                    <IconButton label={`取消组合 ${group.name}`} onClick={() => guard(() => {
+                      const res = ungroupSteps(nodes, groups, [group.id])
+                      update(res.nodes, res.groups)
+                    })}><Ungroup size={13} /></IconButton>
+                    <IconButton label={`删除连招组 ${group.name}`} onClick={() => guard(() => {
+                      update(removeNodes(nodes, items.map(it => it.node.id)))
+                      setSelected([])
+                    })}><Trash2 size={13} /></IconButton>
                   </div>
                 </div>
-              )}
+                {group.collapsed ? (
+                  <div className="seq-group-preview">
+                    {items.slice(0, 6).map(it => (
+                      <span key={it.node.id} className={`seq-group-chip ${rowTone(it.node)}`}>{it.node.label}</span>
+                    ))}
+                    {items.length > 6 && <span className="seq-group-chip more">+{items.length - 6}</span>}
+                  </div>
+                ) : (
+                  <div className="seq-group-body">
+                    {items.map((it, idx) => <div key={it.node.id}>
+                      {idx > 0 && renderGap(it.nodeIdx - 1)}
+                      {renderStepRow(it.node, it.nodeIdx, it.editableIdx, !canDropOnWrapper ? `step-${it.node.id}` : undefined)}
+                    </div>)}
+                  </div>
+                )}
+              </div>
             </div>
           })}
+
+          {renderGap(nodes.length - 2)}
 
           <div className="seq-anchor end">
             <span className="seq-anchor-dot end"><Crosshair size={11} /></span>
@@ -617,6 +941,13 @@ export function Editor({
             <code>{seconds(duration)} s</code>
           </div>
         </div>
+
+        {dragState && (
+          <div className="drag-ghost-pill" style={{ left: dragState.pointerX + 14, top: dragState.pointerY + 12 }}>
+            <GripVertical size={13} />
+            <span>{dragState.label}</span>
+          </div>
+        )}
 
         {showBatchBar && (
           <div className="batch-float-bar" role="region" aria-label="多选批量修改时间栏">
@@ -669,6 +1000,18 @@ export function Editor({
                       update(batchEditRows(nodes, selected, { direction, dirLeadUs }, mode, project.keymap))
                     })}
                   />
+                  <Button icon={<Layers size={13} />} onClick={() => guard(groupSelected)}>设为连招组</Button>
+                  {hasGroupedSelected && (
+                    <Button icon={<Ungroup size={13} />} onClick={() => guard(ungroupSelected)}>取消组合</Button>
+                  )}
+                  <IconButton label="上移所选步骤" onClick={() => guard(() => {
+                    const res = moveSelection(nodes, groups, selected, 'up')
+                    update(res.nodes, res.groups)
+                  })}><ArrowUp size={14} /></IconButton>
+                  <IconButton label="下移所选步骤" onClick={() => guard(() => {
+                    const res = moveSelection(nodes, groups, selected, 'down')
+                    update(res.nodes, res.groups)
+                  })}><ArrowDown size={14} /></IconButton>
                 </>
               )}
             </div>
@@ -679,9 +1022,9 @@ export function Editor({
       <aside className="panel inspector">
         <div className="panel-title">
           <Scissors size={15} />
-          <h2>{selectedGaps.length > 0 ? '间隔详情' : picked.length > 1 ? '批量参数' : current ? '操作参数' : '健康诊断'}</h2>
+          <h2>{selectedGaps.length > 0 ? '间隔详情' : activeGroup ? '连招组参数' : picked.length > 1 ? '批量参数' : current ? '操作参数' : '健康诊断'}</h2>
           <span className="spacer" />
-          {current && <span className="sub-count">{currentIndex} / {editableSteps.length}</span>}
+          {current && !activeGroup && picked.length <= 1 && <span className="sub-count">{currentIndex} / {editableSteps.length}</span>}
         </div>
 
         {selectedGaps.length > 0 ? (
@@ -702,9 +1045,67 @@ export function Editor({
               />
             </div>
           </div>
+        ) : activeGroup ? (
+          <div className="inspector-scroll">
+            <div className="inspector-section">
+              <Field label="连招组名称">
+                <input
+                  value={activeGroup.name}
+                  onChange={e => commit({
+                    ...project,
+                    rotation: { ...project.rotation, groups: updateGroup(groups, activeGroup.id, { name: e.target.value }) },
+                  })}
+                />
+              </Field>
+              <FieldGroup label="阶段标识色">
+                <div className="group-color-swatches">
+                  {GROUP_COLORS.map(c => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`颜色 ${GROUP_COLOR_LABELS[c]}`}
+                      className={`group-swatch group-color-${c} ${(activeGroup.color ?? 'azure') === c ? 'on' : ''}`}
+                      onClick={() => commit({
+                        ...project,
+                        rotation: { ...project.rotation, groups: updateGroup(groups, activeGroup.id, { color: c }) },
+                      })}
+                    />
+                  ))}
+                </div>
+              </FieldGroup>
+              <p className="muted" style={{ marginBottom: 8 }}>
+                共 {picked.length} 步 · {seconds(picked[0].start_us)}–{seconds(Math.max(...picked.map(endAt)))} s
+              </p>
+              <div className="row">
+                <Button onClick={() => commit({
+                  ...project,
+                  rotation: { ...project.rotation, groups: updateGroup(groups, activeGroup.id, { collapsed: !activeGroup.collapsed }) },
+                })}>{activeGroup.collapsed ? '展开分组' : '折叠分组'}</Button>
+                <Button icon={<Copy size={13} />} onClick={() => guard(() => {
+                  const res = duplicateGroup(nodes, groups, activeGroup.id)
+                  update(res.nodes, res.groups)
+                  setSelected(res.newStepIds)
+                })}>复制整组</Button>
+                <Button icon={<Ungroup size={13} />} onClick={() => guard(() => {
+                  const res = ungroupSteps(nodes, groups, [activeGroup.id])
+                  update(res.nodes, res.groups)
+                })}>取消组合</Button>
+                <Button danger icon={<Trash2 size={13} />} onClick={() => guard(() => {
+                  update(removeNodes(nodes, picked.map(n => n.id)))
+                  setSelected([])
+                })}>删除整组</Button>
+              </div>
+            </div>
+            {editModeSelector}
+            <BatchInspector nodes={picked} keymap={project.keymap} mode={mode}
+              onApply={(patch) => guard(() => update(batchEditRows(nodes, selected, patch, mode, project.keymap)))} />
+          </div>
         ) : picked.length > 1 ? (
           <div className="inspector-scroll">
-            <h3>已选择 {picked.length} 个操作行</h3>
+            <div className="between" style={{ marginBottom: 8 }}>
+              <h3>已选择 {picked.length} 个操作行</h3>
+              <Button accent icon={<Layers size={13} />} onClick={() => guard(groupSelected)}>设为连招组</Button>
+            </div>
             {editModeSelector}
             <BatchInspector nodes={picked} keymap={project.keymap} mode={mode}
               onApply={(patch) => guard(() => update(batchEditRows(nodes, selected, patch, mode, project.keymap)))} />
@@ -809,8 +1210,14 @@ export function Editor({
               )}
             </div>
             <div className="inspector-foot">
-              <IconButton label="前移操作" disabled={currentIndex < 2} onClick={() => guard(() => update(reorderSequence(nodes, currentIndex, currentIndex - 1)))}><ArrowUp size={16} /></IconButton>
-              <IconButton label="后移操作" disabled={currentIndex >= nodes.length - 2} onClick={() => guard(() => update(reorderSequence(nodes, currentIndex, currentIndex + 1)))}><ArrowDown size={16} /></IconButton>
+              <IconButton label="前移操作" disabled={currentIndex < 2} onClick={() => guard(() => {
+                const res = moveSelection(nodes, groups, [current.id], 'up')
+                update(res.nodes, res.groups)
+              })}><ArrowUp size={16} /></IconButton>
+              <IconButton label="后移操作" disabled={currentIndex >= nodes.length - 2} onClick={() => guard(() => {
+                const res = moveSelection(nodes, groups, [current.id], 'down')
+                update(res.nodes, res.groups)
+              })}><ArrowDown size={16} /></IconButton>
               <span className="spacer" />
               <IconButton label="删除操作" onClick={() => guard(removeSelected)}><Trash2 size={15} /></IconButton>
             </div>
@@ -925,10 +1332,33 @@ export function Editor({
         <div className="timeline-scroll">
           <div className="timeline-inner" style={{ width: `${timelineZoom * 100}%` }}>
             <div className="ruler">{timelineTicks.map(t => <code key={t} style={{ left: (100 * t) + '%' }}>{(duration / 1e6 * t).toFixed(2)} s</code>)}</div>
-            <div className="tracks" style={{ height: timelineLayout.lanes * 26 + 10 }}>
+            <div className="tracks" style={{ height: timelineLayout.lanes * 26 + (groups.length ? 28 : 10) }}>
               {timelineTicks.map(t => <i key={t} style={{ left: (100 * t) + '%' }} />)}
+              {sequenceBlocks.map(block => {
+                if (block.kind !== 'group') return null
+                const gStart = block.items[0].node.start_us
+                const gEnd = Math.max(...block.items.map(it => endAt(it.node)))
+                const leftPct = 100 * gStart / (duration || 1)
+                const widthPct = Math.max(0.8, 100 * (gEnd - gStart) / (duration || 1))
+                return (
+                  <button
+                    key={block.key}
+                    type="button"
+                    className={`timeline-group-band group-color-${block.group.color ?? 'azure'}`}
+                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    title={`${block.group.name} (${block.items.length} 步)`}
+                    onClick={() => {
+                      setSelected(block.items.map(it => it.node.id))
+                      setSelectedGaps([])
+                      listRef.current?.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(block.group.id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                    }}
+                  >
+                    <span>{block.group.name}</span>
+                  </button>
+                )
+              })}
               {timelineLayout.placed.map(({ node: n, lane }) => {
-                const laneTop = lane * 26 + 5
+                const laneTop = lane * 26 + (groups.length ? 24 : 5)
                 const leftPct = 100 * n.start_us / (duration || 1)
                 const widthPct = 100 * n.duration_us / (duration || 1)
                 const animPct = (n.animation_us ?? 0) > n.duration_us ? 100 * (n.animation_us ?? 0) / (duration || 1) : 0
@@ -936,8 +1366,8 @@ export function Editor({
                   {animPct > 0 && <span className={`timeline-anim ${rowTone(n)}`} style={{ left: `${leftPct}%`, width: `${animPct}%`, top: laneTop }} />}
                   <button
                     type="button"
-                    className={`timeline-block ${rowTone(n)} ${selected.includes(n.id) ? 'active' : ''}`}
-                    onClick={() => selectRow(n.id)}
+                    className={`timeline-block ${rowTone(n)} ${selectedSet.has(n.id) ? 'active' : ''}`}
+                    onClick={e => selectRow(n.id, e)}
                     title={`${n.label} · ${seconds(n.start_us)} s · 时长 ${seconds(n.duration_us)} s${n.animation_us ? ` · 动画 ${seconds(n.animation_us)} s` : ''}`}
                     style={{ left: `${leftPct}%`, width: `${widthPct}%`, top: laneTop }}
                   >{n.label}</button>
@@ -1066,7 +1496,7 @@ function Loop({ projectId, node, keys, onApply }: {
         }} />}
     </div>)}
     <div className="row">
-      <Button icon={<Plus size={14} />} onClick={() => apply([...body, { ...step('action', '轻击', Math.max(0, ...body.map(endAt)) + 100_000, 60_000), action: 'light' }])}>动作</Button>
+      <Button icon={<Plus size={14} />} onClick={() => apply([...body, { ...step('action', '轻击', Math.max(0, ...body.map(endAt)) + DEFAULT_GAP_US, DEFAULT_PRESS_US), action: 'light' }])}>动作</Button>
       <Button icon={<Plus size={14} />} onClick={() => apply([...body, step('wait', '等待', Math.max(0, ...body.map(endAt)), 300_000)])}>等待</Button>
     </div>
   </div>

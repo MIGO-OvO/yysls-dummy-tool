@@ -144,6 +144,8 @@ pub struct Step {
     pub direction: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir_lead_us: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
 }
 impl Step {
     pub fn new(kind: Kind, label: impl Into<String>, start_us: i64, duration_us: i64) -> Self {
@@ -167,6 +169,7 @@ impl Step {
             literal_input: false,
             direction: vec![],
             dir_lead_us: None,
+            group_id: None,
         }
     }
 
@@ -201,6 +204,15 @@ pub struct Layout {
     pub positions: BTreeMap<String, Point>,
     pub viewport: Option<View>,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rotation {
     pub name: String,
@@ -210,6 +222,8 @@ pub struct Rotation {
     #[serde(default)]
     pub source: String,
     pub nodes: Vec<Step>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<StepGroup>,
     pub layout: Layout,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recorded_chords: bool,
@@ -340,6 +354,12 @@ pub fn validate_editable(p: &Project) -> Result<()> {
             return Err("主轴连线与节点顺序不一致".into());
         }
         validate_step_direction(node)?;
+    }
+    let mut group_ids = HashSet::new();
+    for g in &p.rotation.groups {
+        if g.id.is_empty() || !group_ids.insert(g.id.as_str()) {
+            return Err("连招组 ID 不能为空或重复".into());
+        }
     }
     Ok(())
 }

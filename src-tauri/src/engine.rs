@@ -5,7 +5,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
+use windows_sys::Win32::{
+    Media::{timeBeginPeriod, timeEndPeriod},
+    System::Threading::{GetCurrentThread, GetThreadPriority, SetThreadPriority, THREAD_PRIORITY_HIGHEST},
+};
 
 pub trait Input {
     fn foreground(&self) -> bool;
@@ -24,6 +27,26 @@ impl Timer {
 impl Drop for Timer {
     fn drop(&mut self) {
         unsafe { timeEndPeriod(1) };
+    }
+}
+struct PriorityGuard {
+    previous: i32,
+}
+impl PriorityGuard {
+    fn highest() -> Self {
+        unsafe {
+            let thread = GetCurrentThread();
+            let previous = GetThreadPriority(thread);
+            SetThreadPriority(thread, THREAD_PRIORITY_HIGHEST);
+            Self { previous }
+        }
+    }
+}
+impl Drop for PriorityGuard {
+    fn drop(&mut self) {
+        unsafe {
+            SetThreadPriority(GetCurrentThread(), self.previous);
+        }
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -64,6 +87,7 @@ pub fn metrics(events: &[Sent]) -> Metrics {
     }
 }
 pub fn countdown(ms: u64, stop: &AtomicBool) -> Result<()> {
+    let _timer = Timer::start();
     let until = Instant::now() + Duration::from_millis(ms);
     loop {
         if stop.load(Ordering::Acquire) {
@@ -73,7 +97,11 @@ pub fn countdown(ms: u64, stop: &AtomicBool) -> Result<()> {
         if left.is_zero() {
             return Ok(());
         }
-        thread::sleep(left.min(Duration::from_millis(4)));
+        if left > Duration::from_millis(2) {
+            thread::sleep((left - Duration::from_millis(1)).min(Duration::from_millis(4)));
+        } else {
+            std::hint::spin_loop();
+        }
     }
 }
 pub fn execute(
@@ -83,6 +111,7 @@ pub fn execute(
     mut progress: impl FnMut(i64, usize),
 ) -> Report {
     let _timer = Timer::start();
+    let _priority = PriorityGuard::highest();
     let origin = Instant::now();
     let mut held: Vec<String> = vec![];
     let mut events = Vec::with_capacity(plan.events.len());
@@ -97,12 +126,12 @@ pub fn execute(
             .enumerate()
         {
             let target = event.map_or(plan.duration_us, |a| a.at_us);
+            if !backend.foreground() {
+                return Err("目标窗口失焦".into());
+            }
             loop {
-                if stop.load(Ordering::Acquire) {
+                if stop.load(Ordering::Relaxed) {
                     return Err("手动停止".into());
-                }
-                if !backend.foreground() {
-                    return Err("目标窗口失焦".into());
                 }
                 let elapsed = origin.elapsed().as_micros() as i64;
                 let left = target - elapsed;
@@ -118,11 +147,17 @@ pub fn execute(
                 }
                 if left > 1_400 {
                     thread::sleep(Duration::from_micros((left - 900).min(3_000) as u64));
+                    if !backend.foreground() {
+                        return Err("目标窗口失焦".into());
+                    }
                 } else {
                     std::hint::spin_loop();
                 }
             }
             let Some(a) = event else { break };
+            if !backend.foreground() {
+                return Err("目标窗口失焦".into());
+            }
             backend
                 .send(a)
                 .map_err(|e| format!("发送 {} 失败，{e}", a.code))?;
