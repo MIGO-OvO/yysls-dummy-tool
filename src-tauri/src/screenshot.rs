@@ -259,6 +259,22 @@ pub fn recognize(bytes: &[u8], r: Region) -> Result<OcrRead> {
         return Err("OCR 区域、DPI 或放大倍数无效".into());
     }
     let _rt = WinRt::start()?;
+    let is_full_image = r.x == 0 && r.y == 0 && r.width == img.width() && r.height == img.height();
+    if is_full_image && img.width() >= 960 && img.height() >= 540 && img.width() > img.height() {
+        if let Some(yysls_read) = crate::ocr_yysls::recognize_yysls_full(&img, r.clone())? {
+            return Ok(yysls_read);
+        }
+        return Ok(OcrRead {
+            text: "未检测到结算或训练伤害面板".into(),
+            engine_language: "zh-Hans-CN".into(),
+            region: r,
+            damage: None,
+            dps: None,
+            duration_us: None,
+            skills: Vec::new(),
+            composition: None,
+        });
+    }
     let engine = if r.language.is_empty() {
         OcrEngine::TryCreateFromUserProfileLanguages()
     } else {
@@ -303,10 +319,17 @@ pub fn recognize(bytes: &[u8], r: Region) -> Result<OcrRead> {
         .map(|l| l.Text().map(|s| s.to_string()).map_err(err))
         .collect::<Result<Vec<_>>>()?
         .join("\n");
+    let (damage, dps, duration_us) = parse(&text);
+    if damage.is_none() || dps.is_none() {
+        if let Ok(Some(enhanced)) = crate::ocr_yysls::enhance_region_ocr(&img, &r) {
+            if enhanced.damage.is_some() || enhanced.dps.is_some() {
+                return Ok(enhanced);
+            }
+        }
+    }
     if text.trim().is_empty() {
         return Err("所选区域未识别到文字".into());
     }
-    let (damage, dps, duration_us) = parse(&text);
     Ok(OcrRead {
         text,
         engine_language: lang,
@@ -314,19 +337,14 @@ pub fn recognize(bytes: &[u8], r: Region) -> Result<OcrRead> {
         damage,
         dps,
         duration_us,
+        skills: Vec::new(),
+        composition: None,
     })
 }
 pub fn parse(raw: &str) -> (Option<f64>, Option<f64>, Option<i64>) {
-    let text = raw
+    let text = crate::ocr_yysls::normalize_ocr_text(raw)
         .to_uppercase()
         .chars()
-        .map(|c| match c {
-            '０'..='９' => char::from_u32(c as u32 - 0xfee0).unwrap(),
-            '：' => ':',
-            '，' => ',',
-            '．' => '.',
-            _ => c,
-        })
         .filter(|c| !c.is_whitespace())
         .collect::<String>();
     let labels = [
@@ -363,6 +381,7 @@ pub fn parse(raw: &str) -> (Option<f64>, Option<f64>, Option<i64>) {
             "总时长",
             "總時長",
             "用时",
+            "川时",
             "耗时",
             "DURATION",
             "TIME",
@@ -391,9 +410,19 @@ pub fn parse(raw: &str) -> (Option<f64>, Option<f64>, Option<i64>) {
         }
     });
     let mut nums = [None; 3];
-    for (i, (_, start, kind)) in found.iter().enumerate() {
+    for (i, (label_start, start, kind)) in found.iter().enumerate() {
         let chunk = &text[*start..found.get(i + 1).map(|x| x.0).unwrap_or(text.len())];
         let number = chunk.trim_start_matches(|c: char| !c.is_ascii_digit());
+        if *kind == 0 {
+            let prefix = &text[..*label_start];
+            let prefix_has_unit = prefix.ends_with(['万', '萬', '亿', '億']);
+            if prefix_has_unit {
+                if let Some(val) = trailing_numeric(prefix) {
+                    nums[0] = Some(val);
+                    continue;
+                }
+            }
+        }
         if *kind == 2 {
             let clock: Vec<_> = number
                 .split(':')
@@ -417,6 +446,27 @@ pub fn parse(raw: &str) -> (Option<f64>, Option<f64>, Option<i64>) {
             nums[*kind] = Some(val);
         }
     }
+    // Fallback for number-first game formats: e.g. "142,455/秒", "854.7万总伤害"
+    if nums[1].is_none() {
+        for suffix in ["/秒", "/杉", "/秽", "/S"] {
+            if let Some(pos) = text.find(suffix) {
+                if let Some(val) = trailing_numeric(&text[..pos]) {
+                    nums[1] = Some(val);
+                    break;
+                }
+            }
+        }
+    }
+    if nums[0].is_none() {
+        for suffix in ["总伤害", "總傷害", "总伤", "總傷"] {
+            if let Some(pos) = text.find(suffix) {
+                if let Some(val) = trailing_numeric(&text[..pos]) {
+                    nums[0] = Some(val);
+                    break;
+                }
+            }
+        }
+    }
     (
         nums[0],
         nums[1],
@@ -424,6 +474,31 @@ pub fn parse(raw: &str) -> (Option<f64>, Option<f64>, Option<i64>) {
             .filter(|s| (0.000001..=3600.).contains(s))
             .map(|s| (s * 1e6).round() as i64),
     )
+}
+fn trailing_numeric(prefix: &str) -> Option<f64> {
+    let chars: Vec<char> = prefix.chars().collect();
+    if chars.is_empty() {
+        return None;
+    }
+    let mut end = chars.len();
+    let unit = match chars.last().copied() {
+        Some('亿' | '億') => { end -= 1; 1e8 }
+        Some('万' | '萬') => { end -= 1; 1e4 }
+        Some('K') => { end -= 1; 1e3 }
+        Some('M') => { end -= 1; 1e6 }
+        Some('B') => { end -= 1; 1e9 }
+        _ => 1.,
+    };
+    let mut start = end;
+    while start > 0 && (chars[start - 1].is_ascii_digit() || matches!(chars[start - 1], '.' | ',')) {
+        start -= 1;
+    }
+    if start == end {
+        return None;
+    }
+    let num: String = chars[start..end].iter().collect();
+    let val = num.replace(',', "").parse::<f64>().ok()? * unit;
+    val.is_finite().then_some(val)
 }
 fn numeric(s: &str) -> Option<f64> {
     let n: String = s
@@ -502,6 +577,18 @@ mod tests {
         assert_eq!(
             (full.x, full.y, full.width, full.height),
             (0, 0, 3840, 1600)
+        );
+    }
+
+    #[test]
+    fn parse_handles_yysls_number_first_and_middle_dot() {
+        assert_eq!(
+            parse("142,455/秒\n854 · 7 万 总伤害\n用时 01:00"),
+            (Some(8_547_000.), Some(142_455.), Some(60_000_000))
+        );
+        assert_eq!(
+            parse("832 · 0 万 总伤害\n138,674/杉\n川时 01:00"),
+            (Some(8_320_000.), Some(138_674.), Some(60_000_000))
         );
     }
 }

@@ -147,6 +147,26 @@ impl Task {
         }
     }
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkillBreakdown {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    pub damage: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_pct: Option<f64>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HitComposition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crit_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub affinity_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abrasion_pct: Option<f64>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OcrRead {
     pub text: String,
@@ -155,6 +175,10 @@ pub struct OcrRead {
     pub damage: Option<f64>,
     pub dps: Option<f64>,
     pub duration_us: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<SkillBreakdown>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composition: Option<HitComposition>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settlement {
@@ -307,15 +331,32 @@ pub fn format_markers_csv(markers: &[IssueMarker]) -> String {
         .collect::<Vec<_>>()
         .join("; ")
 }
+pub fn format_skills_csv(skills: &[SkillBreakdown]) -> String {
+    skills
+        .iter()
+        .map(|sk| {
+            let count = sk.count.map(|c| format!("×{c}")).unwrap_or_default();
+            let share = sk
+                .share_pct
+                .map(|p| format!("({p:.1}%)"))
+                .unwrap_or_default();
+            format!("{}{count}:{:.0}{share}", sk.name, sk.damage)
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
 pub fn csv(runs: &[TestRun]) -> String {
-    let mut rows=vec!["\u{feff}轮次,组别,时间,流派,方案,装备,词条,心法,毕业率,毕业率口径,毕业率版本,计划时长毫秒,结算时长毫秒,总伤害,DPS,调度P50微秒,调度P95微秒,最大偏差微秒,长轴漂移微秒,木桩,资源与冷却,增益,计时起点,准备动作,持续伤害,基准DPS,基准来源,结算备注,实机观察,OCR原文,截图ID,排除原因,问题点标记".to_string()];
+    let mut rows=vec!["\u{feff}轮次,组别,时间,流派,方案,装备,词条,心法,毕业率,毕业率口径,毕业率版本,计划时长毫秒,结算时长毫秒,总伤害,DPS,调度P50微秒,调度P95微秒,最大偏差微秒,长轴漂移微秒,木桩,资源与冷却,增益,计时起点,准备动作,持续伤害,基准DPS,基准来源,结算备注,实机观察,OCR原文,截图ID,排除原因,问题点标记,会心率,会意率,普通率,擦伤率,技能伤害明细".to_string()];
     for r in runs {
         let s = r.settlement.as_ref();
+        let ocr = s.and_then(|x| x.ocr.as_ref());
+        let comp = ocr.and_then(|x| x.composition.as_ref());
         let gear = &r.snapshot.gear;
         let g = gear.graduation.as_ref();
         let p = &r.snapshot.project;
         let m = &r.report.metrics;
         let base = r.snapshot.baseline.as_ref();
+        let pct = |v: Option<f64>| v.map(|x| format!("{x:.1}%")).unwrap_or_default();
         rows.push(
             [
                 cell(r.round + 1),
@@ -359,14 +400,15 @@ pub fn csv(runs: &[TestRun]) -> String {
                 cell(base.map(|b| b.source.as_str()).unwrap_or("")),
                 cell(s.map(|x| x.timing_note.as_str()).unwrap_or("")),
                 cell(s.map(|x| x.observation.as_str()).unwrap_or("")),
-                cell(
-                    s.and_then(|x| x.ocr.as_ref())
-                        .map(|x| x.text.as_str())
-                        .unwrap_or(""),
-                ),
+                cell(ocr.map(|x| x.text.as_str()).unwrap_or("")),
                 cell(s.and_then(|x| x.image_id.as_deref()).unwrap_or("")),
                 cell(r.exclusion()),
                 cell(format_markers_csv(&r.markers)),
+                cell(pct(comp.and_then(|c| c.crit_pct))),
+                cell(pct(comp.and_then(|c| c.affinity_pct))),
+                cell(pct(comp.and_then(|c| c.normal_pct))),
+                cell(pct(comp.and_then(|c| c.abrasion_pct))),
+                cell(ocr.map(|x| format_skills_csv(&x.skills)).unwrap_or_default()),
             ]
             .join(","),
         );

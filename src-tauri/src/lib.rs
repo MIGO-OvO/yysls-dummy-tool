@@ -1,4 +1,5 @@
 mod app;
+mod ocr_yysls;
 mod update;
 pub mod results;
 pub mod screenshot;

@@ -160,7 +160,28 @@ export interface Metrics { p50_us: number; p95_us: number; max_us: number; drift
 export interface Sent { planned_us: number; actual_us: number; error_us: number; op: Op; code: string }
 export interface Report { reason: string; elapsed_us: number; events: Sent[]; cleanup: string[]; metrics: Metrics }
 export interface Region { x: number; y: number; width: number; height: number; dpi: number; scale: number; language: string }
-export interface OcrRead { text: string; engine_language: string; region: Region; damage: number | null; dps: number | null; duration_us: number | null }
+export interface SkillBreakdown {
+  name: string
+  count?: number | null
+  damage: number
+  share_pct?: number | null
+}
+export interface HitComposition {
+  crit_pct?: number | null
+  affinity_pct?: number | null
+  normal_pct?: number | null
+  abrasion_pct?: number | null
+}
+export interface OcrRead {
+  text: string
+  engine_language: string
+  region: Region
+  damage: number | null
+  dps: number | null
+  duration_us: number | null
+  skills?: SkillBreakdown[]
+  composition?: HitComposition | null
+}
 export interface ImageInfo { id: string; width: number; height: number; dpi: number; source: string; created_at: string; run_id?: string }
 export interface Evidence { info: ImageInfo; url: string }
 export interface ImageSummary { info: ImageInfo; bytes: number; reading: { ocr: OcrRead | null; error: string | null } }

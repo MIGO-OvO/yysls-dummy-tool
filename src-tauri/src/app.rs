@@ -1271,8 +1271,19 @@ fn sync_run_settlement(db: &Store, info: &ImageInfo, ocr: &OcrRead) -> Result<()
         .duration_us
         .or_else(|| prev.and_then(|s| s.duration_us))
         .or(Some(run.protocol.duration_us));
-    let damage = ocr.damage.or_else(|| prev.and_then(|s| s.damage));
-    let dps = ocr.dps.or_else(|| prev.and_then(|s| s.dps));
+    let mut damage = ocr.damage.or_else(|| prev.and_then(|s| s.damage));
+    let mut dps = ocr.dps.or_else(|| prev.and_then(|s| s.dps));
+    let mut derived_note = String::new();
+    if let Some(dur) = duration_us.filter(|d| *d > 0) {
+        let secs = dur as f64 / 1_000_000.0;
+        if damage.is_some() && dps.is_none() {
+            dps = Some((damage.unwrap() / secs).round());
+            derived_note = "由总伤与统计时长折算秒伤".into();
+        } else if dps.is_some() && damage.is_none() {
+            damage = Some((dps.unwrap() * secs).round());
+            derived_note = "由秒伤与统计时长折算总伤".into();
+        }
+    }
     if damage.is_none() || dps.is_none() || duration_us.is_none() {
         return Ok(());
     }
@@ -1284,7 +1295,9 @@ fn sync_run_settlement(db: &Store, info: &ImageInfo, ocr: &OcrRead) -> Result<()
             .map(|s| s.timing_note.clone())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| {
-                if ocr.duration_us.is_none() {
+                if !derived_note.is_empty() {
+                    derived_note
+                } else if ocr.duration_us.is_none() {
                     "沿用协议统计时长".into()
                 } else {
                     String::new()
@@ -1303,20 +1316,35 @@ fn sync_run_settlement(db: &Store, info: &ImageInfo, ocr: &OcrRead) -> Result<()
 }
 fn store_image(app: &AppHandle, info: &ImageInfo, png: &[u8]) -> Result<()> {
     let state = app.state::<AppState>();
-    let area = {
+    let area: Option<OcrArea> = {
         let db = state.db.lock().map_err(err)?;
         db.add_image(info, png)?;
         db.get("settings", "ocr_area")?
     };
-    let reading = match screenshot::recognize(png, Region::for_image(info, area)) {
-        Ok(ocr) => ImageReading {
+    let reading = match screenshot::recognize(png, Region::for_image(info, None)) {
+        Ok(ocr) if ocr.damage.is_some() || ocr.dps.is_some() => ImageReading {
             ocr: Some(ocr),
             error: None,
         },
-        Err(error) => ImageReading {
-            ocr: None,
-            error: Some(error),
-        },
+        full_attempt => {
+            if let Some(saved_area) = area {
+                match screenshot::recognize(png, Region::for_image(info, Some(saved_area))) {
+                    Ok(ocr) if ocr.damage.is_some() || ocr.dps.is_some() => ImageReading {
+                        ocr: Some(ocr),
+                        error: None,
+                    },
+                    _ => match full_attempt {
+                        Ok(ocr) => ImageReading { ocr: Some(ocr), error: None },
+                        Err(error) => ImageReading { ocr: None, error: Some(error) },
+                    },
+                }
+            } else {
+                match full_attempt {
+                    Ok(ocr) => ImageReading { ocr: Some(ocr), error: None },
+                    Err(error) => ImageReading { ocr: None, error: Some(error) },
+                }
+            }
+        }
     };
     let db = state.db.lock().map_err(err)?;
     db.put("image_ocr", &info.id, &reading)?;
@@ -1371,9 +1399,59 @@ async fn recognize_image(app: AppHandle, id: String, region: Option<Region>) -> 
                     region: ocr.region.clone(),
                 },
             )?;
+        } else {
+            let _ = db.remove("settings", "ocr_area");
         }
         sync_run_settlement(&db, &info, &ocr)?;
         Ok(ocr)
+    })
+    .await
+    .map_err(err)?
+}
+#[tauri::command]
+async fn recognize_all_images(app: AppHandle, only_missing: bool) -> Result<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let summaries = {
+            let db = state.db.lock().map_err(err)?;
+            let _ = db.remove("settings", "ocr_area");
+            db.images()?
+        };
+        let mut processed = 0usize;
+        let mut recognized = 0usize;
+        for item in summaries {
+            let complete = item
+                .reading
+                .ocr
+                .as_ref()
+                .is_some_and(|o| o.damage.is_some() && o.dps.is_some() && !o.skills.is_empty());
+            if only_missing && complete {
+                continue;
+            }
+            let (info, png) = state.db.lock().map_err(err)?.image(&item.info.id)?;
+            processed += 1;
+            let reading = match screenshot::recognize(&png, Region::for_image(&info, None)) {
+                Ok(ocr) => {
+                    if ocr.damage.is_some() || ocr.dps.is_some() {
+                        recognized += 1;
+                    }
+                    ImageReading {
+                        ocr: Some(ocr),
+                        error: None,
+                    }
+                }
+                Err(error) => ImageReading {
+                    ocr: None,
+                    error: Some(error),
+                },
+            };
+            let db = state.db.lock().map_err(err)?;
+            db.put("image_ocr", &info.id, &reading)?;
+            if let Some(ocr) = &reading.ocr {
+                sync_run_settlement(&db, &info, ocr)?;
+            }
+        }
+        Ok(json!({ "processed": processed, "recognized": recognized }))
     })
     .await
     .map_err(err)?
@@ -1553,6 +1631,7 @@ pub fn run() {
             import_image,
             load_image,
             recognize_image,
+            recognize_all_images,
             read_json,
             write_file
         ])

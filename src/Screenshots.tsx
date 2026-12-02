@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { BarChart3, Camera, Check, Copy, Crop, Download, Edit3, Flag, Images, ScanLine, Trash2, Upload } from 'lucide-react'
+import { BarChart3, Camera, Check, Copy, Crop, Download, Edit3, Flag, Images, RefreshCw, ScanLine, Trash2, Upload } from 'lucide-react'
 import type { Evidence, ImageInfo, ImageSummary, IssueMarker, Region, RunSummary, Settlement, Task } from './types'
+import { buildAnalyzedRuns, computeGroupStats } from './analytics'
+import { DistributionAndCritPanel, SkillAnalyticsPanel, TrendLineChart } from './StatsCharts'
 import { formatMarkerOffset } from './markers'
 import { call, download, pick, type Guard } from './ipc'
 import { Button, ConfirmDialog, Empty, Field, IconButton, NumberField, fmt, stamp } from './ui'
@@ -9,16 +11,11 @@ import { useSavedState } from './workspace'
 
 type Refresh = () => Promise<unknown>
 
-function groupStats(runs: RunSummary[], group: string) {
-  const dps = runs
-    .filter(r => (r.group ?? 'A') === group && !r.exclusion && r.settlement?.dps != null)
-    .map(r => r.settlement!.dps!)
-    .sort((a, b) => a - b)
-  if (!dps.length) return null
-  const n = dps.length
-  const mean = dps.reduce((sum, v) => sum + v, 0) / n
-  const median = (dps[Math.floor((n - 1) / 2)] + dps[Math.floor(n / 2)]) / 2
-  return { n, mean, median, min: dps[0], max: dps[n - 1] }
+function compactWan(v: number | null | undefined): string {
+  if (v == null) return '—'
+  if (Math.abs(v) >= 1e8) return `${(v / 1e8).toFixed(2)}亿`
+  if (Math.abs(v) >= 1e4) return `${(v / 1e4).toFixed(1)}万`
+  return fmt(v)
 }
 
 export function Screenshots({
@@ -33,6 +30,9 @@ export function Screenshots({
 }) {
   const [subView, setSubView] = useSavedState<'shots' | 'stats'>('results-subview', 'shots')
   const [taskFilter, setTaskFilter] = useSavedState('results-task-filter', '')
+  const [projectFilter, setProjectFilter] = useSavedState('results-project-filter', '')
+  const [selectedRunKey, setSelectedRunKey] = useState<string | null>(null)
+  const [reRecognizing, setReRecognizing] = useState(false)
   const [deletingShot, setDeletingShot] = useState<ImageSummary | null>(null)
   const [deletingRun, setDeletingRun] = useState<RunSummary | null>(null)
   const [editingRun, setEditingRun] = useState<RunSummary | null>(null)
@@ -55,11 +55,37 @@ export function Screenshots({
     })
   }
 
+  function recognizeAll(onlyMissing: boolean) {
+    guard(async () => {
+      setReRecognizing(true)
+      try {
+        await call('recognize_all_images', { onlyMissing })
+        await refresh()
+      } finally { setReRecognizing(false) }
+    })
+  }
+
+  const projectOptions = useMemo(() => {
+    const seen = new Map<string, string>()
+    for (const r of runs) {
+      if (r.project_id && r.project_name && !seen.has(r.project_id)) {
+        seen.set(r.project_id, `${r.project_name}${r.build_name ? ` · ${r.build_name}` : ''}`)
+      }
+    }
+    return [...seen.entries()]
+  }, [runs])
+
   const visibleRuns = useMemo(() => {
-    return taskFilter ? runs.filter(r => r.task_id === taskFilter) : runs
-  }, [runs, taskFilter])
-  const statsA = useMemo(() => groupStats(visibleRuns, 'A'), [visibleRuns])
-  const statsB = useMemo(() => groupStats(visibleRuns, 'B'), [visibleRuns])
+    return runs.filter(r =>
+      (!taskFilter || r.task_id === taskFilter) &&
+      (!projectFilter || r.project_id === projectFilter),
+    )
+  }, [runs, taskFilter, projectFilter])
+
+  const analyzed = useMemo(() => buildAnalyzedRuns(visibleRuns, images), [visibleRuns, images])
+  const statsA = useMemo(() => computeGroupStats(analyzed, 'A'), [analyzed])
+  const statsB = useMemo(() => computeGroupStats(analyzed, 'B'), [analyzed])
+  const selectedRun = useMemo(() => analyzed.find(r => r.key === selectedRunKey) ?? null, [analyzed, selectedRunKey])
 
   return <div className="results-shell">
     <div className="results-subnav">
@@ -72,8 +98,22 @@ export function Screenshots({
         </button>
       </div>
       <span className="spacer" />
+      {subView === 'shots' && images.length > 0 && (
+        <div className="row">
+          <Button icon={<RefreshCw size={14} />} disabled={active || reRecognizing} onClick={() => recognizeAll(true)}>
+            {reRecognizing ? '批量识别中…' : '补全待识截图'}
+          </Button>
+          <Button icon={<ScanLine size={14} />} disabled={active || reRecognizing} onClick={() => recognizeAll(false)}>
+            全部重识
+          </Button>
+        </div>
+      )}
       {subView === 'stats' && (
         <div className="row">
+          <select aria-label="按排轴方案筛选" value={projectFilter} onChange={e => setProjectFilter(e.target.value)}>
+            <option value="">全部方案</option>
+            {projectOptions.map(([pid, label]) => <option key={pid} value={pid}>{label}</option>)}
+          </select>
           <select aria-label="按测试任务筛选" value={taskFilter} onChange={e => setTaskFilter(e.target.value)}>
             <option value="">全部打桩轮次</option>
             {tasks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.a.project.build.name}</option>)}
@@ -132,11 +172,25 @@ export function Screenshots({
         {(statsA || statsB) && (
           <div className="stats-cards">
             {statsA && <div className="panel content-panel stat-card">
-              <div className="panel-title"><h2>A 组统计</h2><span className="spacer" /><span className="mode-pill">有效 {statsA.n} 轮</span></div>
+              <div className="panel-title">
+                <h2>A 组统计</h2><span className="spacer" />
+                <span className="shot-badge">CV {statsA.cvPct.toFixed(2)}%</span>
+                <span className="mode-pill">有效 {statsA.n} 轮</span>
+              </div>
               <div className="content stat-grid">
-                <div><span>平均秒伤</span><strong>{fmt(statsA.mean)}</strong></div>
-                <div><span>中位秒伤</span><strong>{fmt(statsA.median)}</strong></div>
-                <div><span>区间 (最小 / 最大)</span><code>{fmt(statsA.min)} — {fmt(statsA.max)}</code></div>
+                <div><span>平均秒伤</span><strong>{fmt(Math.round(statsA.mean))}</strong></div>
+                <div><span>中位秒伤</span><strong>{fmt(Math.round(statsA.median))}</strong></div>
+                <div>
+                  <span>区间 (最小 / 最大)</span>
+                  <code>{fmt(Math.round(statsA.min))} — {fmt(Math.round(statsA.max))}</code>
+                  {(statsA.meanDamage != null || statsA.meanCritPct != null) && (
+                    <small className="stat-sub">
+                      {statsA.meanDamage != null ? `均总伤 ${compactWan(statsA.meanDamage)}` : ''}
+                      {statsA.meanDamage != null && statsA.meanCritPct != null ? ' · ' : ''}
+                      {statsA.meanCritPct != null ? `均会心 ${statsA.meanCritPct.toFixed(1)}%` : ''}
+                    </small>
+                  )}
+                </div>
               </div>
             </div>}
             {statsB && <div className="panel content-panel stat-card">
@@ -145,14 +199,40 @@ export function Screenshots({
                 {statsA && <span className={`diff-pill ${statsB.mean >= statsA.mean ? 'up' : 'down'}`}>
                   较 A {statsB.mean >= statsA.mean ? '+' : ''}{((statsB.mean - statsA.mean) / (statsA.mean || 1) * 100).toFixed(2)}%
                 </span>}
+                <span className="shot-badge">CV {statsB.cvPct.toFixed(2)}%</span>
                 <span className="mode-pill">有效 {statsB.n} 轮</span>
               </div>
               <div className="content stat-grid">
-                <div><span>平均秒伤</span><strong>{fmt(statsB.mean)}</strong></div>
-                <div><span>中位秒伤</span><strong>{fmt(statsB.median)}</strong></div>
-                <div><span>区间 (最小 / 最大)</span><code>{fmt(statsB.min)} — {fmt(statsB.max)}</code></div>
+                <div><span>平均秒伤</span><strong>{fmt(Math.round(statsB.mean))}</strong></div>
+                <div><span>中位秒伤</span><strong>{fmt(Math.round(statsB.median))}</strong></div>
+                <div>
+                  <span>区间 (最小 / 最大)</span>
+                  <code>{fmt(Math.round(statsB.min))} — {fmt(Math.round(statsB.max))}</code>
+                  {(statsB.meanDamage != null || statsB.meanCritPct != null) && (
+                    <small className="stat-sub">
+                      {statsB.meanDamage != null ? `均总伤 ${compactWan(statsB.meanDamage)}` : ''}
+                      {statsB.meanDamage != null && statsB.meanCritPct != null ? ' · ' : ''}
+                      {statsB.meanCritPct != null ? `均会心 ${statsB.meanCritPct.toFixed(1)}%` : ''}
+                    </small>
+                  )}
+                </div>
               </div>
             </div>}
+          </div>
+        )}
+
+        <TrendLineChart
+          analyzed={analyzed}
+          statsA={statsA}
+          statsB={statsB}
+          selectedKey={selectedRunKey}
+          onSelectRun={setSelectedRunKey}
+        />
+
+        {(statsA || statsB) && (
+          <div className="stats-charts-grid">
+            <SkillAnalyticsPanel analyzed={analyzed} selectedRun={selectedRun} hasGroupB={Boolean(statsB)} />
+            <DistributionAndCritPanel analyzed={analyzed} statsA={statsA} statsB={statsB} />
           </div>
         )}
 
@@ -169,19 +249,37 @@ export function Screenshots({
                       <th>方案与装备</th>
                       <th>总伤</th>
                       <th>秒伤</th>
+                      <th>核心技能 / 会心</th>
                       <th>调度误差 (P50 / P95 / Max / Drift)</th>
                       <th>状态</th>
                       <th>操作</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleRuns.map((r, idx) => (
-                      <tr key={r.id ?? `${r.task_id}-${r.round}-${idx}`}>
+                    {analyzed.slice().reverse().map((ar, idx) => {
+                      const r = ar.run
+                      const isPinned = selectedRunKey === ar.key
+                      const topSk = ar.skills[0]
+                      return <tr
+                        key={r.id ?? `${r.task_id}-${r.round}-${idx}`}
+                        className={isPinned ? 'run-row-pinned' : ''}
+                        onClick={() => ar.included && setSelectedRunKey(isPinned ? null : ar.key)}
+                      >
                         <td>{r.created_at ? stamp(r.created_at) : '—'}</td>
                         <td><span className="mode-pill">{r.group ?? 'A'} · #{r.round + 1}</span></td>
                         <td><b>{r.project_name ?? '—'}</b><br /><small className="muted">{r.build_name} · {r.gear_name}</small></td>
-                        <td>{fmt(r.settlement?.damage)}</td>
-                        <td><strong className="dps-cell">{fmt(r.settlement?.dps)}</strong></td>
+                        <td className="mono-cell">{fmt(ar.damage)}</td>
+                        <td><strong className="dps-cell">{fmt(ar.dps)}</strong></td>
+                        <td>
+                          {topSk ? (
+                            <span className="run-skill-summary">
+                              <b>{topSk.name}</b>
+                              {topSk.count != null ? ` ×${topSk.count}` : ''}
+                              {topSk.share_pct != null ? ` (${topSk.share_pct.toFixed(1)}%)` : ''}
+                              {ar.composition?.crit_pct != null && <small className="muted"> · 会心 {ar.composition.crit_pct.toFixed(0)}%</small>}
+                            </span>
+                          ) : '—'}
+                        </td>
                         <td>{r.metrics ? `${r.metrics.p50_us} / ${r.metrics.p95_us} / ${r.metrics.max_us} / ${r.metrics.drift_us} µs` : '—'}</td>
                         <td>
                           <div className="row">
@@ -189,20 +287,23 @@ export function Screenshots({
                               {r.exclusion ? r.exclusion : '已纳入'}
                             </span>
                             {(r.markers?.length ?? 0) > 0 && r.id && (
-                              <button type="button" className="marker-pill compact" onClick={() => setInspectMarkersRunId(r.id!)}>
+                              <button type="button" className="marker-pill compact" onClick={e => { e.stopPropagation(); setInspectMarkersRunId(r.id!) }}>
                                 <Flag size={11} />{r.markers!.length} 处
                               </button>
                             )}
                           </div>
                         </td>
-                        <td>
+                        <td onClick={e => e.stopPropagation()}>
                           <div className="row">
                             {r.id && <IconButton label="录入或修改结算" onClick={() => setEditingRun(r)}><Edit3 size={13} /></IconButton>}
                             {(r.markers?.length ?? 0) > 0 && r.id && (
                               <IconButton label="查看问题点" onClick={() => setInspectMarkersRunId(r.id!)}><Flag size={13} /></IconButton>
                             )}
-                            {r.settlement?.image_id && (
-                              <IconButton label="查看结算截图" onClick={() => { select(r.settlement!.image_id!); setSubView('shots') }}>
+                            {(r.settlement?.image_id || images.some(img => img.info.run_id === r.id)) && (
+                              <IconButton label="查看结算截图" onClick={() => {
+                                const imgId = r.settlement?.image_id ?? images.find(img => img.info.run_id === r.id)?.info.id
+                                if (imgId) { select(imgId); setSubView('shots') }
+                              }}>
                                 <Camera size={13} />
                               </IconButton>
                             )}
@@ -210,7 +311,7 @@ export function Screenshots({
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -434,14 +535,48 @@ function ScreenshotPreview({ item, guard, refresh, active }: { item: ImageSummar
         <div className="metric metric-damage">
           <div className="shot-metric-head"><span>总伤</span>
             {(ocr?.damage != null || ocr?.dps != null) && <button type="button" className="copy-pill" onClick={() => {
-              const text = `总伤 ${fmt(ocr?.damage)} · 秒伤 ${fmt(ocr?.dps)}`
+              const skillPart = ocr?.skills?.length
+                ? ' | ' + ocr.skills.slice(0, 5).map(s => `${s.name}${s.count != null ? `×${s.count}` : ''} ${compactWan(s.damage)}${s.share_pct != null ? `(${s.share_pct.toFixed(1)}%)` : ''}`).join('、')
+                : ''
+              const text = `总伤 ${fmt(ocr?.damage)} · 秒伤 ${fmt(ocr?.dps)}${skillPart}`
               void navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {})
             }}>{copied ? <><Check size={12} />已复制</> : <><Copy size={12} />复制</>}</button>}
           </div>
           <strong>{fmt(ocr?.damage)}</strong>
+          {ocr?.duration_us != null && <small className="shot-meta-line">统计用时 {(ocr.duration_us / 1_000_000).toFixed(0)} s</small>}
         </div>
-        <div className="metric metric-dps"><span>秒伤</span><strong>{fmt(ocr?.dps)}</strong></div>
+        <div className="metric metric-dps">
+          <span>秒伤</span>
+          <strong>{fmt(ocr?.dps)}</strong>
+          {ocr?.composition && (
+            <small className="shot-meta-line">
+              会心 {ocr.composition.crit_pct?.toFixed(0) ?? '—'}% · 会意 {ocr.composition.affinity_pct?.toFixed(0) ?? '—'}% · 普通 {ocr.composition.normal_pct?.toFixed(0) ?? '—'}%
+            </small>
+          )}
+        </div>
       </div>
+      {(ocr?.skills?.length ?? 0) > 0 && (
+        <div className="shot-skills-strip">
+          <div className="shot-skills-head">
+            <b>技能伤害明细</b>
+            <small className="muted">共识别 {ocr!.skills!.length} 项</small>
+          </div>
+          <div className="shot-skills-list">
+            {ocr!.skills!.map(sk => (
+              <div key={sk.name} className="shot-skill-chip">
+                <div className="between">
+                  <b>{sk.name}</b>
+                  <span className="mono-cell">{sk.share_pct != null ? `${sk.share_pct.toFixed(1)}%` : ''}</span>
+                </div>
+                <div className="between">
+                  <small className="muted">{sk.count != null ? `${sk.count} 次 · 均 ${compactWan(sk.damage / sk.count)}` : 'HUD 精确统计'}</small>
+                  <code className="dps-cell">{fmt(sk.damage)}</code>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {(reading.error || (ocr && ocr.damage == null && ocr.dps == null)) && <div className="shot-error-bar" role="status">
         <span className="inline-error">{reading.error ?? '未识别到总伤和秒伤'}</span>
         {image && !selecting && <Button icon={<Crop size={13} />} disabled={loading || active} onClick={() => setSelecting(true)}>框选数字区重试</Button>}

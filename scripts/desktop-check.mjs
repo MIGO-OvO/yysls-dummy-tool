@@ -194,7 +194,20 @@ try {
       return ops
     }
 
-    const imageRead = region => ({ text: 'Total Damage 1234567\nDPS 10288', engine_language: 'zh-Hans', region, damage: 1234567, dps: 10288, duration_us: 5200000 })
+    const imageRead = region => ({
+      text: 'Total Damage 1234567\nDPS 10288',
+      engine_language: 'zh-Hans',
+      region,
+      damage: 1234567,
+      dps: 10288,
+      duration_us: 5200000,
+      skills: [
+        { name: '拨雪寻春', count: 23, damage: 501234, share_pct: 40.6 },
+        { name: '横刀安西军', count: 101, damage: 198765, share_pct: 16.1 },
+        { name: '冢上霜', count: 53, damage: 135802, share_pct: 11.0 },
+      ],
+      composition: { crit_pct: 94, affinity_pct: 5, normal_pct: 1, abrasion_pct: 0 },
+    })
     const whole = { x: 0, y: 0, width: screenshot.width, height: screenshot.height, dpi: 96, language: '', scale: 2 }
     const addShot = (source, run_id) => {
       const index = mock.images.length + 1
@@ -251,6 +264,9 @@ try {
           mock.images.find(item => item.info.id === args.id).reading = { ocr, error: null }
           persist('images')
           return ocr
+        }
+        if (cmd === 'recognize_all_images') {
+          return { processed: mock.images.length, recognized: mock.images.length }
         }
         if (cmd === 'capture_image') {
           mock.lastCapture = cloned(args)
@@ -660,6 +676,8 @@ try {
   await page.screenshot({ path: output + '/screenshots.png' })
   await page.getByRole('tab', { name: /打桩轮次与统计对比/ }).click()
   await page.getByRole('heading', { name: 'A 组统计' }).waitFor()
+  await page.getByRole('heading', { name: '多维伤害演进折线图' }).waitFor()
+  await page.getByRole('heading', { name: '技能伤害构成与次数统计' }).waitFor()
   await page.getByRole('button', { name: '导出 CSV 报表' }).click()
   await page.waitForFunction(() => window.__wbqa.lastWrittenFile?.text?.includes('1234567'))
   await page.waitForTimeout(200)
