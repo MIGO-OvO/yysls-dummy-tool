@@ -1256,6 +1256,23 @@ fn capture_image(
     emit_telemetry(&app);
     Ok(())
 }
+fn inferred_dummy_duration(proto_us: i64) -> i64 {
+    const WINDOWS: [i64; 6] = [
+        300_000_000,
+        180_000_000,
+        120_000_000,
+        90_000_000,
+        60_000_000,
+        30_000_000,
+    ];
+    for &w in &WINDOWS {
+        if proto_us >= w - 2_000_000 && proto_us - w <= 45_000_000 {
+            return w;
+        }
+    }
+    proto_us
+}
+
 fn sync_run_settlement(db: &Store, info: &ImageInfo, ocr: &OcrRead) -> Result<()> {
     let Some(run_id) = info.run_id.as_deref() else {
         return Ok(());
@@ -1267,12 +1284,32 @@ fn sync_run_settlement(db: &Store, info: &ImageInfo, ocr: &OcrRead) -> Result<()
         return Ok(());
     };
     let prev = run.settlement.as_ref();
+    let prev_auto_timing = prev.is_some_and(|s| {
+        let t = s.timing_note.trim();
+        t.is_empty()
+            || t.contains("折算")
+            || t.contains("沿用协议")
+            || t.contains("标准窗口")
+    });
+    let inferred_dur = inferred_dummy_duration(run.protocol.duration_us);
     let duration_us = ocr
         .duration_us
-        .or_else(|| prev.and_then(|s| s.duration_us))
-        .or(Some(run.protocol.duration_us));
+        .or_else(|| {
+            if prev_auto_timing {
+                Some(inferred_dur)
+            } else {
+                prev.and_then(|s| s.duration_us)
+            }
+        })
+        .or(Some(inferred_dur));
     let mut damage = ocr.damage.or_else(|| prev.and_then(|s| s.damage));
-    let mut dps = ocr.dps.or_else(|| prev.and_then(|s| s.dps));
+    let mut dps = ocr.dps.or_else(|| {
+        if ocr.duration_us.is_none() && prev_auto_timing {
+            None
+        } else {
+            prev.and_then(|s| s.dps)
+        }
+    });
     let mut derived_note = String::new();
     if let Some(dur) = duration_us.filter(|d| *d > 0) {
         let secs = dur as f64 / 1_000_000.0;
@@ -1287,22 +1324,24 @@ fn sync_run_settlement(db: &Store, info: &ImageInfo, ocr: &OcrRead) -> Result<()
     if damage.is_none() || dps.is_none() || duration_us.is_none() {
         return Ok(());
     }
+    let timing_note = if let Some(s) = prev.filter(|_| !prev_auto_timing) {
+        s.timing_note.clone()
+    } else if !derived_note.is_empty() {
+        derived_note
+    } else if ocr.duration_us.is_none() {
+        if inferred_dur != run.protocol.duration_us {
+            "按木桩标准窗口统计".into()
+        } else {
+            "沿用协议统计时长".into()
+        }
+    } else {
+        String::new()
+    };
     let settlement = Settlement {
         damage,
         dps,
         duration_us,
-        timing_note: prev
-            .map(|s| s.timing_note.clone())
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| {
-                if !derived_note.is_empty() {
-                    derived_note
-                } else if ocr.duration_us.is_none() {
-                    "沿用协议统计时长".into()
-                } else {
-                    String::new()
-                }
-            }),
+        timing_note,
         image_id: Some(info.id.clone()),
         ocr: Some(ocr.clone()),
         observation: prev.map(|s| s.observation.clone()).unwrap_or_default(),

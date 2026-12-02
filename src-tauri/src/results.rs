@@ -252,6 +252,27 @@ pub struct TestRun {
     #[serde(default)]
     pub markers: Vec<IssueMarker>,
 }
+fn is_standard_dummy_window(settlement_us: i64, protocol_us: i64, tolerance_us: i64) -> bool {
+    const STANDARD_WINDOWS_US: [i64; 6] = [
+        30_000_000,
+        60_000_000,
+        90_000_000,
+        120_000_000,
+        180_000_000,
+        300_000_000,
+    ];
+    STANDARD_WINDOWS_US.iter().any(|&w| {
+        (settlement_us - w).abs() <= 2_000_000
+            && protocol_us >= w - tolerance_us
+            && protocol_us - w <= 45_000_000
+    })
+}
+
+fn is_outside_tolerance(settlement_us: i64, protocol_us: i64, tolerance_us: i64) -> bool {
+    (settlement_us - protocol_us).abs() > tolerance_us
+        && !is_standard_dummy_window(settlement_us, protocol_us, tolerance_us)
+}
+
 impl TestRun {
     pub fn exclusion(&self) -> String {
         let Some(s) = &self.settlement else {
@@ -263,9 +284,9 @@ impl TestRun {
         if self.report.reason != "完成" {
             return self.report.reason.clone();
         }
-        if s.duration_us
-            .is_some_and(|d| (d - self.protocol.duration_us).abs() > self.protocol.tolerance_us)
-            && !s.include_outside_tolerance
+        if s.duration_us.is_some_and(|d| {
+            is_outside_tolerance(d, self.protocol.duration_us, self.protocol.tolerance_us)
+        }) && !s.include_outside_tolerance
         {
             return "结算时长超出协议容差".into();
         }
@@ -414,4 +435,21 @@ pub fn csv(runs: &[TestRun]) -> String {
         );
     }
     rows.join("\r\n") + "\r\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_60s_dummy_window_under_longer_rotation() {
+        assert!(!is_outside_tolerance(60_000_000, 70_950_000, 500_000));
+        assert!(!is_outside_tolerance(60_000_000, 66_700_000, 500_000));
+    }
+
+    #[test]
+    fn rejects_early_stop_or_mismatched_short_axis() {
+        assert!(is_outside_tolerance(22_000_000, 60_000_000, 500_000));
+        assert!(is_outside_tolerance(8_000_000, 4_000_000, 20_000));
+    }
 }

@@ -435,10 +435,30 @@ fn extract_number_with_unit(s: &str) -> Option<(f64, bool)> {
 fn canonical_skill_name(raw: &str) -> String {
     let trimmed = raw
         .trim()
-        .trim_matches(|c: char| matches!(c, '`' | '\'' | '"' | '《' | '》' | '·' | '-' | '、' | '～' | '~' | '，' | ' ' | '\t'))
+        .trim_matches(|c: char| {
+            matches!(
+                c,
+                '`' | '\''
+                    | '"'
+                    | '《'
+                    | '》'
+                    | '·'
+                    | '-'
+                    | '、'
+                    | '～'
+                    | '~'
+                    | '，'
+                    | '/'
+                    | '\\'
+                    | '／'
+                    | ' '
+                    | '\t'
+            )
+        })
         .replace('…', "")
         .replace("...", "")
         .replace('，', "")
+        .replace(['/', '\\', '／'], "")
         .replace(' ', "");
     if trimmed.is_empty() {
         return String::new();
@@ -610,9 +630,11 @@ fn extract_hud(
             .map(|w| w.text.as_str())
             .collect();
         let name = canonical_skill_name(&left_words);
-        let has_han = name.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
-        if has_han
-            && name.chars().count() >= 2
+        let han_count = name
+            .chars()
+            .filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c))
+            .count();
+        if han_count >= 2
             && !["训练", "总伤", "伤害", "重置", "统计"].iter().any(|k| name.contains(k))
         {
             names.push((line.y_center, name));
@@ -935,41 +957,13 @@ fn extract_right_skills(
     let mut out = Vec::new();
     for ((row_y, name), row) in skill_rows.into_iter().zip(cells) {
         let count = row.counts.first().copied();
-        let share_pct = row.shares.first().copied();
-        if row_y > 0.87 && count.is_none() && share_pct.is_none() {
+        let raw_share = row.shares.first().copied();
+        if row_y > 0.87 && count.is_none() && raw_share.is_none() {
             continue;
         }
-        let expected = total_damage.zip(share_pct).map(|(tot, pct)| tot * pct / 100.0);
-
-        let mut cands: Vec<f64> = row.en_dmgs.iter().map(|(v, _)| *v).collect();
-        cands.extend(row.zh_dmgs.iter().copied());
-        if let Some(exp) = expected {
-            // Also include fixing 7->1 in leading digit of zh candidate
-            for &zv in &row.zh_dmgs {
-                let wan = zv / 1e4;
-                let s = format!("{wan:.1}");
-                if s.contains('7') {
-                    if let Ok(f) = s.replace('7', "1").parse::<f64>() {
-                        cands.push(f * 1e4);
-                    }
-                }
-            }
-            cands.push(exp);
-        }
-        let damage = if let Some(exp) = expected {
-            row.en_dmgs
-                .iter()
-                .map(|(v, _)| *v)
-                .chain(row.zh_dmgs.iter().copied())
-                .filter(|v| *v > 0.0)
-                .min_by(|a, b| (*a - exp).abs().total_cmp(&(*b - exp).abs()))
-                .filter(|best| (*best - exp).abs() <= exp * 0.25 + 5_000.0)
-                .unwrap_or((exp / 1000.0).round() * 1000.0)
-        } else if let Some((v, _)) = row.en_dmgs.first() {
-            *v
-        } else if let Some(v) = row.zh_dmgs.first() {
-            *v
-        } else {
+        let Some((damage, share_pct)) =
+            resolve_skill_row_metrics(&row.en_dmgs, &row.zh_dmgs, raw_share, total_damage)
+        else {
             continue;
         };
 
@@ -982,6 +976,87 @@ fn extract_right_skills(
     }
 
     (out, notes)
+}
+
+fn reconcile_skill_share(
+    damage: f64,
+    raw_share: Option<f64>,
+    total_damage: Option<f64>,
+) -> Option<f64> {
+    if let Some(tot) = total_damage.filter(|t| *t > 0.0) {
+        let implied = (damage / tot * 1000.0).round() / 10.0;
+        if implied <= 100.5 && raw_share.is_none_or(|p| (p - implied).abs() > 1.5) {
+            return Some(implied.min(100.0));
+        }
+    }
+    raw_share
+}
+
+fn resolve_skill_row_metrics(
+    en_dmgs: &[(f64, bool)],
+    zh_dmgs: &[f64],
+    raw_share: Option<f64>,
+    total_damage: Option<f64>,
+) -> Option<(f64, Option<f64>)> {
+    let expected = total_damage.zip(raw_share).map(|(tot, pct)| tot * pct / 100.0);
+    let primary = en_dmgs
+        .iter()
+        .map(|(v, _)| *v)
+        .chain(zh_dmgs.iter().copied())
+        .find(|v| *v > 0.0);
+
+    let damage = if let Some(prim) = primary {
+        if let Some(exp) = expected {
+            let direct = en_dmgs
+                .iter()
+                .map(|(v, _)| *v)
+                .chain(zh_dmgs.iter().copied())
+                .filter(|v| *v > 0.0)
+                .min_by(|a, b| (*a - exp).abs().total_cmp(&(*b - exp).abs()))
+                .filter(|best| (*best - exp).abs() <= exp * 0.25 + 5_000.0);
+
+            if let Some(best) = direct {
+                best
+            } else {
+                // Italic '1' occasionally misreads as '7' (e.g. 137.4万 -> 737.4万); try flipping each '7'.
+                let fixed_7 = en_dmgs
+                    .iter()
+                    .map(|(v, _)| *v)
+                    .chain(zh_dmgs.iter().copied())
+                    .flat_map(|v| {
+                        let s = format!("{:.1}", v / 1e4);
+                        s.match_indices('7')
+                            .filter_map(|(idx, _)| {
+                                let mut cand = s.clone();
+                                cand.replace_range(idx..=idx, "1");
+                                cand.parse::<f64>().ok().map(|f| f * 1e4)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .min_by(|a, b| (*a - exp).abs().total_cmp(&(*b - exp).abs()))
+                    .filter(|best| (*best - exp).abs() <= exp * 0.20 + 5_000.0);
+
+                if let Some(best) = fixed_7 {
+                    best
+                } else if total_damage.is_none_or(|t| prim <= t * 1.05) {
+                    // Measured damage differs sharply from OCR % (e.g. "40.6%" truncated to "7.0%"):
+                    // trust the measured damage and recompute share_pct below.
+                    prim
+                } else {
+                    (exp / 1000.0).round() * 1000.0
+                }
+            }
+        } else {
+            prim
+        }
+    } else if let Some(exp) = expected {
+        (exp / 1000.0).round() * 1000.0
+    } else {
+        return None;
+    };
+
+    let share_pct = reconcile_skill_share(damage, raw_share, total_damage);
+    Some((damage, share_pct))
 }
 
 fn extract_composition(rgb: &RgbImage, engines: &OcrEngines, scale: f64) -> Option<HitComposition> {
@@ -1218,6 +1293,7 @@ fn merge_hud_and_table_skills(
             // HUD provides exact integer damage down to 1 digit
             if (row.damage - hdmg).abs() <= hdmg * 0.05 + 5_000.0 {
                 row.damage = hdmg;
+                row.share_pct = reconcile_skill_share(row.damage, row.share_pct, total_damage);
             }
         }
     }
@@ -1360,4 +1436,47 @@ pub(crate) fn enhance_region_ocr(img: &DynamicImage, r: &Region) -> Result<Optio
         skills: Vec::new(),
         composition: None,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_strips_slash_noise_for_hud_filtering() {
+        let cleaned = canonical_skill_name("过/");
+        assert_eq!(cleaned, "过");
+        let han_count = cleaned
+            .chars()
+            .filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c))
+            .count();
+        assert!(han_count < 2);
+        assert_eq!(canonical_skill_name("披雪寻春/"), "拨雪寻春");
+    }
+
+    #[test]
+    fn resolve_skill_row_fixes_truncated_share_pct() {
+        let (dmg, pct) = resolve_skill_row_metrics(
+            &[(3_473_000.0, true)],
+            &[],
+            Some(7.0),
+            Some(8_547_000.0),
+        )
+        .expect("should resolve row");
+        assert!((dmg - 3_473_000.0).abs() < 1.0);
+        assert_eq!(pct, Some(40.6));
+    }
+
+    #[test]
+    fn resolve_skill_row_keeps_seven_to_one_correction() {
+        let (dmg, pct) = resolve_skill_row_metrics(
+            &[(7_374_000.0, true)],
+            &[],
+            Some(16.1),
+            Some(8_547_000.0),
+        )
+        .expect("should resolve row");
+        assert!((dmg - 1_374_000.0).abs() < 1.0);
+        assert_eq!(pct, Some(16.1));
+    }
 }
