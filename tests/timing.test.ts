@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   arrange, batchEditGaps, batchEditRows, cleanupGroups, connectNodes, createGroup,
-  DEFAULT_GAP_US, DEFAULT_PRESS_US, diagnoseAxis, disconnect, duplicateGroup, editBatch,
-  editTime, endAt, fromSeconds, gapAfter, insert, insertAtGap, link, moveGroup,
-  removeNodes, reorderSequence, reorderSequenceMulti, rowGapAfter, setAtoms, setLoop,
-  step, toSeconds, ungroupSteps, withNodes,
+  DEFAULT_GAP_US, DEFAULT_PRESS_US, diagnoseAxis, disconnect, duplicate, duplicateGroup, editBatch,
+  editTime, endAt, estimateMashRapidTap, fromSeconds, gapAfter, insert, insertAtGap, isValidRapidTap, link, moveGroup,
+  rapidTapCount, rapidTapSchedule, removeNodes, reorderSequence, reorderSequenceMulti, rowGapAfter, setAtoms, setLoop,
+  step, supportsRapidTap, toSeconds, ungroupSteps, withNodes,
 } from '../src/timing'
 import presets from '../templates/presets.json'
 import type { Project } from '../src/types'
@@ -267,4 +267,71 @@ test('reorderSequenceMulti and combo groups preserve contiguity, duplicate, and 
   const ungrouped = ungroupSteps(afterDel.nodes, afterDel.groups, [dup.newGroup.id])
   assert.equal(ungrouped.groups.length, 0)
   assert.ok(ungrouped.nodes.every(n => n.group_id === undefined))
+})
+
+test('rapidTap math, presets, batch edit, clone/setAtoms, and diagnostics behave accurately', () => {
+  const cfg = { interval_us: 40_000, hold_us: 20_000 }
+  assert.equal(isValidRapidTap(cfg), true)
+  assert.equal(isValidRapidTap({ interval_us: 20_000, hold_us: 20_000 }), false)
+  assert.equal(isValidRapidTap({ interval_us: 4_000, hold_us: 1_000 }), false)
+
+  assert.equal(rapidTapCount(200_000, cfg), 5)
+  assert.equal(rapidTapCount(122_000, cfg), 3)
+  assert.equal(rapidTapCount(135_000, cfg), 4)
+  assert.equal(rapidTapCount(0, cfg), 1)
+  assert.deepEqual(rapidTapSchedule(10_000, 122_000, cfg), [
+    [10_000, 30_000],
+    [50_000, 70_000],
+    [90_000, 110_000],
+  ])
+
+  const estimated = estimateMashRapidTap([
+    { start_us: 520_000, duration_us: 50_000 },
+    { start_us: 640_000, duration_us: 45_000 },
+    { start_us: 760_000, duration_us: 48_000 },
+  ])
+  assert.equal(estimated.interval_us, 120_000)
+  assert.equal(estimated.hold_us, 48_000)
+
+  const keymap: Project['keymap'] = JSON.parse(JSON.stringify(presets[0].keymap))
+  assert.equal(supportsRapidTap({ kind: 'action', action: 'special' }, keymap), true)
+  assert.equal(supportsRapidTap({ kind: 'action', action: 'switch_scroll' }, keymap), false)
+  assert.equal(supportsRapidTap({ kind: 'wait' }, keymap), false)
+  assert.equal(supportsRapidTap({ kind: 'combo', literal_input: true, atoms: [{ at_us: 0, order: 0, op: 'down', code: 'K69' }, { at_us: 10_000, order: 1, op: 'up', code: 'K69' }] }, keymap), false)
+
+  const nodes = link([
+    step('start', '开始'),
+    { ...step('action', 'A', 100_000, 200_000), action: 'special' },
+    { ...step('action', 'B', 350_000, 30_000), action: 'charge' },
+    { ...step('action', 'C', 400_000, 0), action: 'switch_scroll' },
+    step('end', '结束', 500_000),
+  ])
+  const enabled = batchEditRows(nodes, [nodes[1].id, nodes[2].id, nodes[3].id], { rapidTap: cfg }, 'push', keymap)
+  assert.deepEqual(enabled[1].rapid_tap, cfg)
+  assert.deepEqual(enabled[2].rapid_tap, cfg)
+  assert.equal(enabled[3].rapid_tap, undefined)
+
+  const cloned = duplicate(enabled)
+  assert.deepEqual(cloned[1].rapid_tap, cfg)
+  cloned[1].rapid_tap!.interval_us = 60_000
+  assert.equal(enabled[1].rapid_tap?.interval_us, 40_000)
+
+  const cleared = batchEditRows(enabled, [nodes[1].id, nodes[2].id], { rapidTap: null }, 'push', keymap)
+  assert.equal(cleared[1].rapid_tap, undefined)
+  assert.equal(cleared[2].rapid_tap, undefined)
+
+  const asLiteral = setAtoms(enabled, 1, [{ at_us: 0, order: 1, op: 'down', code: 'K69' }, { at_us: 50_000, order: 2, op: 'up', code: 'K69' }], 'push')
+  assert.equal(asLiteral[1].rapid_tap, undefined)
+
+  const p: Project = JSON.parse(JSON.stringify(presets[0]))
+  p.rotation.nodes = link([
+    step('start', '开始'),
+    { ...step('action', '蓄力', 100_000, 40_000), action: 'charge', rapid_tap: cfg },
+    { ...step('action', '滚轮', 200_000, 0), action: 'switch_scroll', rapid_tap: cfg },
+    step('end', '结束', 300_000),
+  ])
+  const rapidIssues = diagnoseAxis(p)
+  assert.ok(rapidIssues.some(i => i.severity === 'warn' && i.title.includes('蓄力动作开启了速点')))
+  assert.ok(rapidIssues.some(i => i.severity === 'warn' && i.title.includes('速点窗口仅触发 1 次')))
+  assert.ok(rapidIssues.some(i => i.severity === 'error' && i.title.includes('滚轮绑定不支持速点')))
 })

@@ -10,13 +10,14 @@ import { formatMarkerOffset, resolveMarkerTarget } from './markers'
 import {
   batchEditGaps, batchEditRows, canBatch, createGroup, DEFAULT_GAP_US, DEFAULT_PRESS_US,
   diagnoseAxis, duplicate, duplicateGroup, duplicateWithGroups, editTime, endAt, GROUP_COLORS,
-  fromSeconds, insert, insertAtGap, link, moveGroup, moveSelection, removeNodes,
-  reorderSequenceMulti, rowGapAfter, seconds, setAtoms, setLoop, step, toSeconds,
+  fromSeconds, insert, insertAtGap, link, moveGroup, moveSelection, rapidTapCount, removeNodes,
+  reorderSequenceMulti, rowGapAfter, seconds, setAtoms, setLoop, step, supportsRapidTap, toSeconds,
   ungroupSteps, updateGroup, withRotation, type Mode,
 } from './timing'
 import { chordLabel, common, keyCode, recordingDefaults } from './keys'
 import { Button, Empty, Field, FieldGroup, IconButton, NumberField } from './ui'
 import { DirectionPad } from './DirectionPad'
+import { RapidTapPad } from './RapidTapPad'
 import type { Guard } from './ipc'
 import { useSavedState } from './workspace'
 
@@ -85,6 +86,8 @@ export function Editor({
   const [filter, setFilter] = useSavedState(`library-filter:${project.id}`, '')
   const [timelineZoom, setTimelineZoom] = useSavedState<1 | 2 | 4>('timeline-zoom', 1)
   const [timelineOpen, setTimelineOpen] = useSavedState('timeline-open', true)
+  const [showLib, setShowLib] = useSavedState('editor-show-lib', true)
+  const [showInspector, setShowInspector] = useSavedState('editor-show-inspector', true)
   const [dragState, setDragState] = useState<DragState | null>(null)
 
   const listRef = useRef<HTMLDivElement>(null)
@@ -303,7 +306,7 @@ export function Editor({
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input,select,textarea,[contenteditable],dialog,.overlay,.dir-popover')) return
+      if ((e.target as HTMLElement)?.closest('input,select,textarea,[contenteditable],dialog,.overlay,.dir-popover,.rapid-popover')) return
       if (e.ctrlKey || e.metaKey) {
         switch (e.key.toLowerCase()) {
           case 'z': e.preventDefault(); if (e.shiftKey) redo(); else undo(); break
@@ -495,6 +498,10 @@ export function Editor({
   const editableSteps = nodes.slice(1, -1)
   const showBatchBar = selected.length > 1 || selectedGaps.length > 0
   const allCollapsed = groups.length > 0 && groups.every(g => g.collapsed)
+  const eligiblePicked = picked.filter(n => supportsRapidTap(n, project.keymap))
+  const batchRapidTap = eligiblePicked.length > 0 && eligiblePicked.every(n => Boolean(n.rapid_tap))
+    ? eligiblePicked[0].rapid_tap
+    : undefined
 
   const toggleAllGroups = () => {
     const nextCollapsed = !allCollapsed
@@ -630,6 +637,18 @@ export function Editor({
                   ))}
                 />
               )}
+              {supportsRapidTap(nextStep, project.keymap) && (
+                <RapidTapPad
+                  compact
+                  rapidTap={nextStep.rapid_tap}
+                  durationUs={nextStep.duration_us}
+                  label={`设置 ${nextStep.label} 的速点`}
+                  onChange={rapid_tap => guard(() => update(
+                    nodes.map(n => n.id === nextStep.id ? { ...n, rapid_tap } : n),
+                  ))}
+                  onExpandDuration={dur => guard(() => update(editTime(nodes, nodeIdx, 'duration', dur, mode)))}
+                />
+              )}
               {stepIssues.some(iss => iss.severity === 'error') && (
                 <span className="row-flag err" title={stepIssues.map(x => x.title).join('；')}><ShieldAlert size={12} /></span>
               )}
@@ -646,6 +665,7 @@ export function Editor({
             <small>
               {isMovement(nextStep) ? '移动' : kinds[nextStep.kind]}
               {nextStep.weapon != null ? ` · ${project.build.weapons[nextStep.weapon]}` : ''}
+              {nextStep.rapid_tap ? ` · 速点 ${rapidTapCount(nextStep.duration_us, nextStep.rapid_tap)} 次 (${Math.round(nextStep.rapid_tap.interval_us / 1000)}ms)` : ''}
               {(nextStep.animation_us ?? 0) > nextStep.duration_us ? ` · 后摇占用 ${seconds(nextStep.animation_us ?? 0)}s` : ''}
             </small>
           </div>
@@ -689,7 +709,87 @@ export function Editor({
   }
 
   return <>
-    <div className="editor">
+    <section className="panel timeline">
+      <div className="panel-title">
+        <Clock3 size={15} /><h2>时间概览</h2>
+        <div className="timeline-zoom" role="group" aria-label="时间轴缩放">
+          {([1, 2, 4] as const).map(z => <button key={z} type="button" className={timelineZoom === z ? 'on' : ''} onClick={() => setTimelineZoom(z)}>{z}×</button>)}
+        </div>
+        <button type="button" className="timeline-collapse" onClick={() => setTimelineOpen(o => !o)}>
+          {timelineOpen ? '收起' : '展开'}
+        </button>
+        <span className="spacer" />
+        {phase?.kind === 'play' && phase.state === 'active' && <span className="live-badge">{seconds(phase.elapsed_us)} s · {phase.count} 个事件</span>}
+        <span className="timeline-total">总时长 <b>{seconds(duration)}</b> <small>s</small></span>
+      </div>
+      {timelineOpen && (
+        <div className="timeline-scroll">
+          <div className="timeline-inner" style={{ width: `${timelineZoom * 100}%` }}>
+            <div className="ruler">{timelineTicks.map(t => <code key={t} style={{ left: (100 * t) + '%' }}>{(duration / 1e6 * t).toFixed(2)} s</code>)}</div>
+            <div className="tracks" style={{ height: timelineLayout.lanes * 26 + (groups.length ? 28 : 10) }}>
+              {timelineTicks.map(t => <i key={t} style={{ left: (100 * t) + '%' }} />)}
+              {sequenceBlocks.map(block => {
+                if (block.kind !== 'group') return null
+                const gStart = block.items[0].node.start_us
+                const gEnd = Math.max(...block.items.map(it => endAt(it.node)))
+                const leftPct = 100 * gStart / (duration || 1)
+                const widthPct = Math.max(0.8, 100 * (gEnd - gStart) / (duration || 1))
+                return (
+                  <button
+                    key={block.key}
+                    type="button"
+                    className={`timeline-group-band group-color-${block.group.color ?? 'azure'}`}
+                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    title={`${block.group.name} (${block.items.length} 步)`}
+                    onClick={() => {
+                      setSelected(block.items.map(it => it.node.id))
+                      setSelectedGaps([])
+                      listRef.current?.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(block.group.id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                    }}
+                  >
+                    <span>{block.group.name}</span>
+                  </button>
+                )
+              })}
+              {timelineLayout.placed.map(({ node: n, lane }) => {
+                const laneTop = lane * 26 + (groups.length ? 24 : 5)
+                const leftPct = 100 * n.start_us / (duration || 1)
+                const widthPct = 100 * n.duration_us / (duration || 1)
+                const animPct = (n.animation_us ?? 0) > n.duration_us ? 100 * (n.animation_us ?? 0) / (duration || 1) : 0
+                return <div key={n.id}>
+                  {animPct > 0 && <span className={`timeline-anim ${rowTone(n)}`} style={{ left: `${leftPct}%`, width: `${animPct}%`, top: laneTop }} />}
+                  <button
+                    type="button"
+                    className={`timeline-block ${rowTone(n)} ${n.rapid_tap ? 'rapid-block' : ''} ${selectedSet.has(n.id) ? 'active' : ''}`}
+                    onClick={e => selectRow(n.id, e)}
+                    title={`${n.label} · ${seconds(n.start_us)} s · 时长 ${seconds(n.duration_us)} s${n.rapid_tap ? ` · 速点 ×${rapidTapCount(n.duration_us, n.rapid_tap)} (${Math.round(n.rapid_tap.interval_us / 1000)}ms)` : ''}${n.animation_us ? ` · 动画 ${seconds(n.animation_us)} s` : ''}`}
+                    style={{ left: `${leftPct}%`, width: `${widthPct}%`, top: laneTop }}
+                  >{n.label}</button>
+                </div>
+              })}
+              {resolvedMarkers.map(({ marker, order, resolved }) => (
+                <button
+                  key={marker.id}
+                  type="button"
+                  className="timeline-marker"
+                  style={{ left: `${Math.min(100, Math.max(0, 100 * marker.at_us / (duration || 1)))}%` }}
+                  title={`问题点 #${order} · ${seconds(marker.at_us)} s · ${resolved.step?.label ?? marker.step_label}${marker.note ? ` (${marker.note})` : ''}`}
+                  onClick={() => {
+                    if (resolved.step) focusStep(resolved.step.id)
+                    else if (resolved.gapIndex !== undefined) { setSelected([]); setSelectedGaps([resolved.gapIndex]) }
+                  }}
+                >
+                  <span>#{order}</span>
+                </button>
+              ))}
+              {phase?.kind === 'play' && phase.state === 'active' && <strong className="playhead" style={{ left: Math.min(100, 100 * phase.elapsed_us / (duration || 1)) + '%' }} />}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+
+    <div className={`editor ${showLib ? '' : 'hide-lib'} ${showInspector ? '' : 'hide-insp'}`}>
       <aside className="panel library">
         <div className="panel-title">
           <Swords size={15} /><h2>技能与片段</h2><span className="spacer" /><kbd>{project.build.name}</kbd>
@@ -765,6 +865,9 @@ export function Editor({
           <IconButton label="复制所选行" onClick={copySelected} disabled={!selected.length}><Copy size={15} /></IconButton>
           <IconButton label="粘贴" onClick={() => guard(pasteClipboard)}><Clipboard size={15} /></IconButton>
           <IconButton label="删除所选行" onClick={() => guard(removeSelected)} disabled={!selected.length}><Trash2 size={15} /></IconButton>
+          <i className="v-divider" />
+          <Button accent={showLib} onClick={() => setShowLib(v => !v)}>招式库</Button>
+          <Button accent={showInspector} onClick={() => setShowInspector(v => !v)}>检查器</Button>
         </div>
 
         <div className="sequence-header" aria-hidden="true">
@@ -776,6 +879,83 @@ export function Editor({
         </div>
 
         <div className="sequence-scroll" ref={listRef} data-testid="sequence-table">
+          {showBatchBar && (
+            <div className="batch-float-bar" role="region" aria-label="多选批量修改时间栏">
+              <div className="batch-summary">
+                <strong>{selectedGaps.length > 0 ? `已选 ${selectedGaps.length} 处间隔` : `已选 ${selected.length} 个操作`}</strong>
+                <div className="mini-seg">
+                  <button type="button" className={mode === 'push' ? 'on' : ''} onClick={() => setMode('push')}>推动后续</button>
+                  <button type="button" className={mode === 'lock' ? 'on' : ''} onClick={() => setMode('lock')}>锁定后续</button>
+                </div>
+                <div className="mini-seg">
+                  <button type="button" className={batchOp === 'set' ? 'on' : ''} onClick={() => setBatchOp('set')}>统一设为 (=)</button>
+                  <button type="button" className={batchOp === 'delta' ? 'on' : ''} onClick={() => setBatchOp('delta')}>统一增减 (±)</button>
+                </div>
+              </div>
+              <div className="batch-controls">
+                {selectedGaps.length > 0 ? (
+                  <>
+                    <div className="number-wrap compact">
+                      <input type="number" step="0.001" aria-label="批量间隔秒" placeholder={batchOp === 'set' ? '目标秒数' : '增减秒数'}
+                        value={batchGap} onChange={e => setBatchGap(e.target.value)} />
+                      <span>s</span>
+                    </div>
+                    <Button primary disabled={!batchGap.trim()} onClick={() => guard(() => {
+                      update(batchEditGaps(nodes, selectedGaps, batchOp, fromSeconds(batchGap), mode))
+                    })}>应用到所选间隔</Button>
+                  </>
+                ) : (
+                  <>
+                    <div className="number-wrap compact">
+                      <input type="number" step="0.001" aria-label="批量时长秒" placeholder={batchOp === 'set' ? '统一时长' : '时长 ±s'}
+                        value={batchDuration} onChange={e => setBatchDuration(e.target.value)} />
+                      <span>s</span>
+                    </div>
+                    <Button primary disabled={!batchDuration.trim()} onClick={() => guard(() => {
+                      update(batchEditRows(nodes, selected, { duration: { op: batchOp, us: fromSeconds(batchDuration) } }, mode, project.keymap))
+                    })}>改时长</Button>
+                    <div className="number-wrap compact">
+                      <input type="number" step="0.001" aria-label="批量后摇秒" placeholder={batchOp === 'set' ? '动画占用' : '占用 ±s'}
+                        value={batchAnim} onChange={e => setBatchAnim(e.target.value)} />
+                      <span>s</span>
+                    </div>
+                    <Button disabled={!batchAnim.trim()} onClick={() => guard(() => {
+                      update(batchEditRows(nodes, selected, { animation: { op: batchOp, us: fromSeconds(batchAnim) } }, mode, project.keymap))
+                    })}>改占用</Button>
+                    <DirectionPad
+                      compact
+                      keymap={project.keymap}
+                      label="批量设置同时方向"
+                      onChange={(direction, dirLeadUs) => guard(() => {
+                        update(batchEditRows(nodes, selected, { direction, dirLeadUs }, mode, project.keymap))
+                      })}
+                    />
+                    <RapidTapPad
+                      compact
+                      rapidTap={batchRapidTap}
+                      label="批量设置速点"
+                      onChange={rapidTap => guard(() => {
+                        update(batchEditRows(nodes, selected, { rapidTap: rapidTap ?? null }, mode, project.keymap))
+                      })}
+                    />
+                    <Button icon={<Layers size={13} />} onClick={() => guard(groupSelected)}>设为连招组</Button>
+                    {hasGroupedSelected && (
+                      <Button icon={<Ungroup size={13} />} onClick={() => guard(ungroupSelected)}>取消组合</Button>
+                    )}
+                    <IconButton label="上移所选步骤" onClick={() => guard(() => {
+                      const res = moveSelection(nodes, groups, selected, 'up')
+                      update(res.nodes, res.groups)
+                    })}><ArrowUp size={14} /></IconButton>
+                    <IconButton label="下移所选步骤" onClick={() => guard(() => {
+                      const res = moveSelection(nodes, groups, selected, 'down')
+                      update(res.nodes, res.groups)
+                    })}><ArrowDown size={14} /></IconButton>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="seq-anchor">
             <span className="seq-anchor-dot start"><Play size={11} /></span>
             <b>起手 · {project.build.weapons[project.rotation.starting_weapon]}</b>
@@ -948,75 +1128,6 @@ export function Editor({
             <span>{dragState.label}</span>
           </div>
         )}
-
-        {showBatchBar && (
-          <div className="batch-float-bar" role="region" aria-label="多选批量修改时间栏">
-            <div className="batch-summary">
-              <strong>{selectedGaps.length > 0 ? `已选 ${selectedGaps.length} 处间隔` : `已选 ${selected.length} 个操作`}</strong>
-              <div className="mini-seg">
-                <button type="button" className={mode === 'push' ? 'on' : ''} onClick={() => setMode('push')}>推动后续</button>
-                <button type="button" className={mode === 'lock' ? 'on' : ''} onClick={() => setMode('lock')}>锁定后续</button>
-              </div>
-              <div className="mini-seg">
-                <button type="button" className={batchOp === 'set' ? 'on' : ''} onClick={() => setBatchOp('set')}>统一设为 (=)</button>
-                <button type="button" className={batchOp === 'delta' ? 'on' : ''} onClick={() => setBatchOp('delta')}>统一增减 (±)</button>
-              </div>
-            </div>
-            <div className="batch-controls">
-              {selectedGaps.length > 0 ? (
-                <>
-                  <div className="number-wrap compact">
-                    <input type="number" step="0.001" aria-label="批量间隔秒" placeholder={batchOp === 'set' ? '目标秒数' : '增减秒数'}
-                      value={batchGap} onChange={e => setBatchGap(e.target.value)} />
-                    <span>s</span>
-                  </div>
-                  <Button primary disabled={!batchGap.trim()} onClick={() => guard(() => {
-                    update(batchEditGaps(nodes, selectedGaps, batchOp, fromSeconds(batchGap), mode))
-                  })}>应用到所选间隔</Button>
-                </>
-              ) : (
-                <>
-                  <div className="number-wrap compact">
-                    <input type="number" step="0.001" aria-label="批量时长秒" placeholder={batchOp === 'set' ? '统一时长' : '时长 ±s'}
-                      value={batchDuration} onChange={e => setBatchDuration(e.target.value)} />
-                    <span>s</span>
-                  </div>
-                  <Button primary disabled={!batchDuration.trim()} onClick={() => guard(() => {
-                    update(batchEditRows(nodes, selected, { duration: { op: batchOp, us: fromSeconds(batchDuration) } }, mode, project.keymap))
-                  })}>改时长</Button>
-                  <div className="number-wrap compact">
-                    <input type="number" step="0.001" aria-label="批量后摇秒" placeholder={batchOp === 'set' ? '动画占用' : '占用 ±s'}
-                      value={batchAnim} onChange={e => setBatchAnim(e.target.value)} />
-                    <span>s</span>
-                  </div>
-                  <Button disabled={!batchAnim.trim()} onClick={() => guard(() => {
-                    update(batchEditRows(nodes, selected, { animation: { op: batchOp, us: fromSeconds(batchAnim) } }, mode, project.keymap))
-                  })}>改占用</Button>
-                  <DirectionPad
-                    compact
-                    keymap={project.keymap}
-                    label="批量设置同时方向"
-                    onChange={(direction, dirLeadUs) => guard(() => {
-                      update(batchEditRows(nodes, selected, { direction, dirLeadUs }, mode, project.keymap))
-                    })}
-                  />
-                  <Button icon={<Layers size={13} />} onClick={() => guard(groupSelected)}>设为连招组</Button>
-                  {hasGroupedSelected && (
-                    <Button icon={<Ungroup size={13} />} onClick={() => guard(ungroupSelected)}>取消组合</Button>
-                  )}
-                  <IconButton label="上移所选步骤" onClick={() => guard(() => {
-                    const res = moveSelection(nodes, groups, selected, 'up')
-                    update(res.nodes, res.groups)
-                  })}><ArrowUp size={14} /></IconButton>
-                  <IconButton label="下移所选步骤" onClick={() => guard(() => {
-                    const res = moveSelection(nodes, groups, selected, 'down')
-                    update(res.nodes, res.groups)
-                  })}><ArrowDown size={14} /></IconButton>
-                </>
-              )}
-            </div>
-          </div>
-        )}
       </section>
 
       <aside className="panel inspector">
@@ -1097,7 +1208,7 @@ export function Editor({
               </div>
             </div>
             {editModeSelector}
-            <BatchInspector nodes={picked} keymap={project.keymap} mode={mode}
+            <BatchInspector nodes={picked} keymap={project.keymap} mode={mode} batchRapidTap={batchRapidTap}
               onApply={(patch) => guard(() => update(batchEditRows(nodes, selected, patch, mode, project.keymap)))} />
           </div>
         ) : picked.length > 1 ? (
@@ -1107,7 +1218,7 @@ export function Editor({
               <Button accent icon={<Layers size={13} />} onClick={() => guard(groupSelected)}>设为连招组</Button>
             </div>
             {editModeSelector}
-            <BatchInspector nodes={picked} keymap={project.keymap} mode={mode}
+            <BatchInspector nodes={picked} keymap={project.keymap} mode={mode} batchRapidTap={batchRapidTap}
               onApply={(patch) => guard(() => update(batchEditRows(nodes, selected, patch, mode, project.keymap)))} />
           </div>
         ) : current ? (
@@ -1159,7 +1270,14 @@ export function Editor({
                 <Field label="操作名称"><input value={current.label} onChange={e => setNode(n => ({ ...n, label: e.target.value }))} /></Field>
                 {current.kind === 'action' && (
                   <Field label="绑定动作">
-                    <select value={current.action} onChange={e => setNode(n => ({ ...n, action: e.target.value }))}>
+                    <select
+                      value={current.action}
+                      onChange={e => {
+                        const act = e.target.value
+                        const trigger = project.keymap.bindings[act]?.at(-1)
+                        setNode(n => ({ ...n, action: act, rapid_tap: trigger?.startsWith('Wheel') ? undefined : n.rapid_tap }))
+                      }}
+                    >
                       {Object.keys(project.keymap.bindings).map(key => (
                         <option key={key} value={key}>{common[key] ?? key} · {chordLabel(project.keymap.bindings[key])}</option>
                       ))}
@@ -1176,6 +1294,18 @@ export function Editor({
                     />
                   </FieldGroup>
                 )}
+                {supportsRapidTap(current, project.keymap) && (
+                  <FieldGroup label="按下方式（长按 / 速点容错）">
+                    <RapidTapPad
+                      key={current.id}
+                      inline
+                      rapidTap={current.rapid_tap}
+                      durationUs={current.duration_us}
+                      onChange={rapid_tap => setNode(n => ({ ...n, rapid_tap }))}
+                      onExpandDuration={dur => guard(() => update(editTime(nodes, currentIndex, 'duration', dur, mode)))}
+                    />
+                  </FieldGroup>
+                )}
               </div>
               <div className="inspector-section">
                 {editModeSelector}
@@ -1183,7 +1313,7 @@ export function Editor({
                   <NumberField label="开始时刻" unit="s" value={toSeconds(current.start_us)} min={0}
                     onValue={n => guard(() => update(editTime(nodes, currentIndex, 'start', fromSeconds(n), mode)))} />
                   {['action', 'combo', 'wait'].includes(current.kind) && (
-                    <NumberField label={current.kind === 'wait' ? '等待时长' : '按住时长'} unit="s" value={toSeconds(current.duration_us)} min={0}
+                    <NumberField label={current.kind === 'wait' ? '等待时长' : current.rapid_tap ? '速点窗口时长' : '按住时长'} unit="s" value={toSeconds(current.duration_us)} min={0}
                       onValue={n => guard(() => update(editTime(nodes, currentIndex, 'duration', fromSeconds(n), mode)))} />
                   )}
                   {['action', 'combo'].includes(current.kind) && (
@@ -1314,91 +1444,11 @@ export function Editor({
         )}
       </aside>
     </div>
-
-    <section className="panel timeline">
-      <div className="panel-title">
-        <Clock3 size={15} /><h2>时间概览</h2>
-        <div className="timeline-zoom" role="group" aria-label="时间轴缩放">
-          {([1, 2, 4] as const).map(z => <button key={z} type="button" className={timelineZoom === z ? 'on' : ''} onClick={() => setTimelineZoom(z)}>{z}×</button>)}
-        </div>
-        <button type="button" className="timeline-collapse" onClick={() => setTimelineOpen(o => !o)}>
-          {timelineOpen ? '收起' : '展开'}
-        </button>
-        <span className="spacer" />
-        {phase?.kind === 'play' && phase.state === 'active' && <span className="live-badge">{seconds(phase.elapsed_us)} s · {phase.count} 个事件</span>}
-        <span className="timeline-total">总时长 <b>{seconds(duration)}</b> <small>s</small></span>
-      </div>
-      {timelineOpen && (
-        <div className="timeline-scroll">
-          <div className="timeline-inner" style={{ width: `${timelineZoom * 100}%` }}>
-            <div className="ruler">{timelineTicks.map(t => <code key={t} style={{ left: (100 * t) + '%' }}>{(duration / 1e6 * t).toFixed(2)} s</code>)}</div>
-            <div className="tracks" style={{ height: timelineLayout.lanes * 26 + (groups.length ? 28 : 10) }}>
-              {timelineTicks.map(t => <i key={t} style={{ left: (100 * t) + '%' }} />)}
-              {sequenceBlocks.map(block => {
-                if (block.kind !== 'group') return null
-                const gStart = block.items[0].node.start_us
-                const gEnd = Math.max(...block.items.map(it => endAt(it.node)))
-                const leftPct = 100 * gStart / (duration || 1)
-                const widthPct = Math.max(0.8, 100 * (gEnd - gStart) / (duration || 1))
-                return (
-                  <button
-                    key={block.key}
-                    type="button"
-                    className={`timeline-group-band group-color-${block.group.color ?? 'azure'}`}
-                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                    title={`${block.group.name} (${block.items.length} 步)`}
-                    onClick={() => {
-                      setSelected(block.items.map(it => it.node.id))
-                      setSelectedGaps([])
-                      listRef.current?.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(block.group.id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-                    }}
-                  >
-                    <span>{block.group.name}</span>
-                  </button>
-                )
-              })}
-              {timelineLayout.placed.map(({ node: n, lane }) => {
-                const laneTop = lane * 26 + (groups.length ? 24 : 5)
-                const leftPct = 100 * n.start_us / (duration || 1)
-                const widthPct = 100 * n.duration_us / (duration || 1)
-                const animPct = (n.animation_us ?? 0) > n.duration_us ? 100 * (n.animation_us ?? 0) / (duration || 1) : 0
-                return <div key={n.id}>
-                  {animPct > 0 && <span className={`timeline-anim ${rowTone(n)}`} style={{ left: `${leftPct}%`, width: `${animPct}%`, top: laneTop }} />}
-                  <button
-                    type="button"
-                    className={`timeline-block ${rowTone(n)} ${selectedSet.has(n.id) ? 'active' : ''}`}
-                    onClick={e => selectRow(n.id, e)}
-                    title={`${n.label} · ${seconds(n.start_us)} s · 时长 ${seconds(n.duration_us)} s${n.animation_us ? ` · 动画 ${seconds(n.animation_us)} s` : ''}`}
-                    style={{ left: `${leftPct}%`, width: `${widthPct}%`, top: laneTop }}
-                  >{n.label}</button>
-                </div>
-              })}
-              {resolvedMarkers.map(({ marker, order, resolved }) => (
-                <button
-                  key={marker.id}
-                  type="button"
-                  className="timeline-marker"
-                  style={{ left: `${Math.min(100, Math.max(0, 100 * marker.at_us / (duration || 1)))}%` }}
-                  title={`问题点 #${order} · ${seconds(marker.at_us)} s · ${resolved.step?.label ?? marker.step_label}${marker.note ? ` (${marker.note})` : ''}`}
-                  onClick={() => {
-                    if (resolved.step) focusStep(resolved.step.id)
-                    else if (resolved.gapIndex !== undefined) { setSelected([]); setSelectedGaps([resolved.gapIndex]) }
-                  }}
-                >
-                  <span>#{order}</span>
-                </button>
-              ))}
-              {phase?.kind === 'play' && phase.state === 'active' && <strong className="playhead" style={{ left: Math.min(100, 100 * phase.elapsed_us / (duration || 1)) + '%' }} />}
-            </div>
-          </div>
-        </div>
-      )}
-    </section>
   </>
 }
 
-function BatchInspector({ nodes, keymap, mode, onApply }: {
-  nodes: Step[]; keymap: Project['keymap']; mode: Mode
+function BatchInspector({ nodes, keymap, mode, batchRapidTap, onApply }: {
+  nodes: Step[]; keymap: Project['keymap']; mode: Mode; batchRapidTap?: Step['rapid_tap']
   onApply: (patch: Parameters<typeof batchEditRows>[2]) => void
 }) {
   const [op, setOp] = useState<'set' | 'delta'>('set')
@@ -1425,6 +1475,9 @@ function BatchInspector({ nodes, keymap, mode, onApply }: {
     </Field>
     <FieldGroup label="批量同时方向">
       <DirectionPad keymap={keymap} label="批量设置同时方向" onChange={(direction, dirLeadUs) => onApply({ direction, dirLeadUs })} />
+    </FieldGroup>
+    <FieldGroup label="批量速点容错">
+      <RapidTapPad rapidTap={batchRapidTap} label="批量设置速点" onChange={rapidTap => onApply({ rapidTap: rapidTap ?? null })} />
     </FieldGroup>
     <Button primary disabled={!dur.trim() && !anim.trim()} onClick={() => onApply({
       duration: dur.trim() ? { op, us: fromSeconds(dur) } : undefined,
@@ -1478,8 +1531,24 @@ function Loop({ projectId, node, keys, onApply }: {
     </div>
     <h3>循环内节点</h3>
     {body.map((n, i) => <div key={n.id} className="loop-row">
-      <div className="between"><b>{n.label}</b><IconButton label="移除片段节点" disabled={body.length < 2} onClick={() => apply(body.filter(s => s.id !== n.id))}><Trash2 size={13} /></IconButton></div>
-      {n.kind === 'action' && <select aria-label="片段动作" value={n.action} onChange={e => change(i, { ...n, action: e.target.value, label: common[e.target.value] ?? e.target.value })}>
+      <div className="between">
+        <b>{n.label}</b>
+        {supportsRapidTap(n, { name: '', bindings: keys, extra: [] }) && (
+          <RapidTapPad
+            compact
+            rapidTap={n.rapid_tap}
+            durationUs={n.duration_us}
+            label={`设置循环内 ${n.label} 的速点`}
+            onChange={rapid_tap => change(i, { ...n, rapid_tap })}
+          />
+        )}
+        <IconButton label="移除片段节点" disabled={body.length < 2} onClick={() => apply(body.filter(s => s.id !== n.id))}><Trash2 size={13} /></IconButton>
+      </div>
+      {n.kind === 'action' && <select aria-label="片段动作" value={n.action} onChange={e => {
+        const act = e.target.value
+        const trigger = keys[act]?.at(-1)
+        change(i, { ...n, action: act, label: common[act] ?? act, rapid_tap: trigger?.startsWith('Wheel') ? undefined : n.rapid_tap })
+      }}>
         {Object.keys(keys).map(k => <option key={k} value={k}>{common[k] ?? k}</option>)}</select>}
       <div className="number-grid">
         <NumberField label="片段起点" unit="s" min={0} value={toSeconds(n.start_us)} onValue={v => change(i, { ...n, start_us: fromSeconds(v) })} />
@@ -1490,7 +1559,7 @@ function Loop({ projectId, node, keys, onApply }: {
           const min = Math.min(...atoms.map(a => a.at_us))
           const max = Math.max(...atoms.map(a => a.at_us))
           if (atoms.length && min >= 0) change(i, {
-            ...n, action: undefined, recorded_chord: undefined, literal_input: true,
+            ...n, action: undefined, recorded_chord: undefined, literal_input: true, rapid_tap: undefined,
             start_us: n.start_us + min, duration_us: max - min, atoms: atoms.map(a => ({ ...a, at_us: a.at_us - min })),
           })
         }} />}

@@ -17,6 +17,10 @@ export interface Atom {
   dy?: number
   repaired?: boolean
 }
+export interface RapidTap {
+  interval_us: number
+  hold_us: number
+}
 export interface Step {
   id: string
   kind: Kind
@@ -37,6 +41,7 @@ export interface Step {
   literal_input?: boolean
   direction?: string[]
   dir_lead_us?: number
+  rapid_tap?: RapidTap | null
   group_id?: string
 }
 export interface Point { x: number; y: number }
@@ -102,6 +107,7 @@ export interface RecordedOp {
   duration_us: number
   direction?: string[]
   dir_lead_us?: number
+  rapid_tap?: RapidTap | null
   atoms: Atom[]
   recorded_chord?: string[]
   down_order: number

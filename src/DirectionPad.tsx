@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Compass, X } from 'lucide-react'
 import { DIRECTION_CELLS, directionBadge, directionKey } from './keys'
 import type { Keymap } from './types'
@@ -66,7 +67,7 @@ export function DirectionPad({ direction, dirLeadUs, keymap, disabled, compact, 
       <Compass size={12} />
       <span>{badge ? badge.label : compact ? '方向' : '未设同时方向'}</span>
     </button>
-    {open && <div ref={popRef} className="dir-popover" role="dialog" aria-label="8向同时方向盘"
+    {open && createPortal(<div ref={popRef} className="dir-popover" role="dialog" aria-label="8向同时方向盘"
       style={{ left: pos.left, top: pos.top }} onClick={e => e.stopPropagation()}>
       <div className="dir-pop-head">
         <span>同时方向（支持斜向）</span>
@@ -104,6 +105,6 @@ export function DirectionPad({ direction, dirLeadUs, keymap, disabled, compact, 
         />
         <small className="muted">回放时先于技能按下方向键，防止斜放失败。</small>
       </div>
-    </div>}
+    </div>, document.body)}
   </>
 }

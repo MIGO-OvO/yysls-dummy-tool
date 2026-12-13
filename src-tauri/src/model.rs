@@ -109,6 +109,18 @@ pub enum Kind {
     Loop,
     End,
 }
+pub const MIN_RAPID_HOLD_US: i64 = 1_000;
+pub const MIN_RAPID_INTERVAL_US: i64 = 5_000;
+pub const MAX_RAPID_INTERVAL_US: i64 = 1_000_000;
+pub const DEFAULT_RAPID_INTERVAL_US: i64 = 40_000;
+pub const DEFAULT_RAPID_HOLD_US: i64 = 20_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapidTap {
+    pub interval_us: i64,
+    pub hold_us: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Step {
     pub id: String,
@@ -145,6 +157,8 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir_lead_us: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapid_tap: Option<RapidTap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_id: Option<String>,
 }
 impl Step {
@@ -169,6 +183,7 @@ impl Step {
             literal_input: false,
             direction: vec![],
             dir_lead_us: None,
+            rapid_tap: None,
             group_id: None,
         }
     }
@@ -278,6 +293,40 @@ pub fn valid_direction(dir: &[String]) -> bool {
         && !(unique.contains(&"move_left".to_string())
             && unique.contains(&"move_right".to_string()))
 }
+pub fn valid_rapid_tap(cfg: &RapidTap) -> bool {
+    cfg.hold_us >= MIN_RAPID_HOLD_US
+        && (MIN_RAPID_INTERVAL_US..=MAX_RAPID_INTERVAL_US).contains(&cfg.interval_us)
+        && cfg.hold_us <= cfg.interval_us - MIN_RAPID_HOLD_US
+}
+pub fn rapid_tap_count(duration_us: i64, cfg: &RapidTap) -> usize {
+    if duration_us <= cfg.hold_us {
+        return 1;
+    }
+    let min_tail = (cfg.hold_us / 2).max(MIN_RAPID_HOLD_US);
+    let k = (duration_us - 1) / cfg.interval_us;
+    if k > 0 && duration_us - k * cfg.interval_us < min_tail {
+        k as usize
+    } else {
+        (k + 1) as usize
+    }
+}
+pub fn rapid_tap_schedule(start_us: i64, duration_us: i64, cfg: &RapidTap) -> Vec<(i64, i64)> {
+    let end = start_us + duration_us;
+    if duration_us <= cfg.hold_us {
+        return vec![(start_us, end)];
+    }
+    let min_tail = (cfg.hold_us / 2).max(MIN_RAPID_HOLD_US);
+    let mut taps = Vec::with_capacity(rapid_tap_count(duration_us, cfg));
+    let mut cursor = start_us;
+    while cursor < end {
+        if !taps.is_empty() && end - cursor < min_tail {
+            break;
+        }
+        taps.push((cursor, (cursor + cfg.hold_us).min(end)));
+        cursor += cfg.interval_us;
+    }
+    taps
+}
 pub fn vk(c: &str) -> Option<u16> {
     c.strip_prefix('K')?
         .parse::<u16>()
@@ -373,8 +422,26 @@ fn validate_step_direction(node: &Step) -> Result<()> {
             node.label
         ));
     }
+    validate_step_rapid_tap(node)?;
     for child in &node.body {
         validate_step_direction(child)?;
+    }
+    Ok(())
+}
+fn validate_step_rapid_tap(node: &Step) -> Result<()> {
+    let Some(cfg) = &node.rapid_tap else {
+        return Ok(());
+    };
+    if !valid_rapid_tap(cfg) {
+        return Err(format!(
+            "节点「{}」的速点参数无效（周期需 5–1000 ms，单次按下需 1 ms 以上且至少留 1 ms 抬起间隔）",
+            node.label
+        ));
+    }
+    if matches!(node.kind, Kind::Start | Kind::End | Kind::Wait | Kind::Loop)
+        || (node.kind == Kind::Combo && node.literal_input)
+    {
+        return Err(format!("节点「{}」的类型不支持速点", node.label));
     }
     Ok(())
 }
@@ -522,21 +589,41 @@ fn expand(
                     .bindings
                     .get(&n.action)
                     .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
-                let press = |k: &&String| keys.last() == Some(*k) || !held(k, t, n.down_order);
-                for k in keys.iter().filter(press) {
-                    let mut a = Atom::key(t, n.down_order, Op::Down, k);
-                    if wheel(k) {
-                        a.op = Op::Wheel;
-                        a.value = if matches!(k.as_str(), "WheelUp" | "WheelRight") {
-                            120
-                        } else {
-                            -120
-                        };
+                if let Some(cfg) = &n.rapid_tap {
+                    let (trigger, prefix) = keys
+                        .split_last()
+                        .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
+                    let press_prefix: Vec<&String> = prefix
+                        .iter()
+                        .filter(|k| !held(k, t, n.down_order))
+                        .collect();
+                    emit_rapid_tap_atoms(
+                        n,
+                        cfg,
+                        t,
+                        n.down_order,
+                        n.up_order,
+                        trigger,
+                        &press_prefix,
+                        out,
+                    )?;
+                } else {
+                    let press = |k: &&String| keys.last() == Some(*k) || !held(k, t, n.down_order);
+                    for k in keys.iter().filter(press) {
+                        let mut a = Atom::key(t, n.down_order, Op::Down, k);
+                        if wheel(k) {
+                            a.op = Op::Wheel;
+                            a.value = if matches!(k.as_str(), "WheelUp" | "WheelRight") {
+                                120
+                            } else {
+                                -120
+                            };
+                        }
+                        out.push(a);
                     }
-                    out.push(a);
-                }
-                for k in keys.iter().rev().filter(press).filter(|k| !wheel(k)) {
-                    out.push(Atom::key(t + n.duration_us, n.up_order, Op::Up, k));
+                    for k in keys.iter().rev().filter(press).filter(|k| !wheel(k)) {
+                        out.push(Atom::key(t + n.duration_us, n.up_order, Op::Up, k));
+                    }
                 }
             }
             Kind::Combo => {
@@ -550,21 +637,62 @@ fn expand(
                     check_atom(a)?;
                 }
                 if !unused_prefixes.contains(&i) {
-                    let mapped = if n.recorded_chord.is_empty() {
-                        None
+                    if let Some(cfg) = &n.rapid_tap {
+                        if n.literal_input {
+                            return Err(format!("节点「{}」的类型不支持速点", n.label));
+                        }
+                        let Some((first, last)) =
+                            n.recorded_trigger().filter(|(a, _)| a.op == Op::Down)
+                        else {
+                            return Err(format!(
+                                "节点「{}」为自定义或滚轮组合输入，不支持速点",
+                                n.label
+                            ));
+                        };
+                        let (trigger_code, press_prefix): (&str, Vec<&String>) =
+                            if n.recorded_chord.is_empty() {
+                                (first.code.as_str(), vec![])
+                            } else {
+                                let keys = map
+                                    .bindings
+                                    .get(&n.action)
+                                    .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
+                                let (key, prefix) = keys
+                                    .split_last()
+                                    .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
+                                let press = prefix
+                                    .iter()
+                                    .filter(|code| !held(code, t + first.at_us, first.order))
+                                    .collect();
+                                (key.as_str(), press)
+                            };
+                        emit_rapid_tap_atoms(
+                            n,
+                            cfg,
+                            t,
+                            first.order,
+                            last.order,
+                            trigger_code,
+                            &press_prefix,
+                            out,
+                        )?;
                     } else {
-                        let keys = map
-                            .bindings
-                            .get(&n.action)
-                            .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
-                        remap_recorded_combo(n, keys, &mut partial_scroll, |code, trigger| {
-                            held(code, t + trigger.at_us, trigger.order)
-                        })?
-                    };
-                    for a in mapped.as_deref().unwrap_or(&n.atoms) {
-                        let mut a = a.clone();
-                        a.at_us += t;
-                        out.push(a);
+                        let mapped = if n.recorded_chord.is_empty() {
+                            None
+                        } else {
+                            let keys = map
+                                .bindings
+                                .get(&n.action)
+                                .ok_or_else(|| format!("「{}」缺少键位 {}", n.label, n.action))?;
+                            remap_recorded_combo(n, keys, &mut partial_scroll, |code, trigger| {
+                                held(code, t + trigger.at_us, trigger.order)
+                            })?
+                        };
+                        for a in mapped.as_deref().unwrap_or(&n.atoms) {
+                            let mut a = a.clone();
+                            a.at_us += t;
+                            out.push(a);
+                        }
                     }
                 }
             }
@@ -616,6 +744,50 @@ fn expand(
         merge_direction_holds(out, dir_requests);
     }
     Ok(max_end)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_rapid_tap_atoms(
+    node: &Step,
+    cfg: &RapidTap,
+    t: i64,
+    down_order: u64,
+    up_order: u64,
+    trigger: &str,
+    press_prefix: &[&String],
+    out: &mut Vec<Atom>,
+) -> Result<()> {
+    if !valid_rapid_tap(cfg) {
+        return Err(format!(
+            "节点「{}」的速点参数无效（周期需 5–1000 ms，单次按下需 1 ms 以上且至少留 1 ms 抬起间隔）",
+            node.label
+        ));
+    }
+    if wheel(trigger) {
+        return Err(format!("节点「{}」绑定为滚轮，不支持速点", node.label));
+    }
+    let count = rapid_tap_count(node.duration_us, cfg);
+    if count
+        .saturating_mul(2)
+        .saturating_add(press_prefix.len().saturating_mul(2))
+        > MAX_EVENTS.saturating_sub(out.len())
+    {
+        return Err("展开后超过 20 万个事件".into());
+    }
+    let taps = rapid_tap_schedule(t, node.duration_us, cfg);
+    let last_up = taps.last().map_or(t + node.duration_us, |(_, u)| *u);
+    let resolved_up_order = up_order.max(down_order);
+    for k in press_prefix {
+        out.push(Atom::key(t, down_order, Op::Down, k));
+    }
+    for (d, u) in taps {
+        out.push(Atom::key(d, down_order, Op::Down, trigger));
+        out.push(Atom::key(u, resolved_up_order, Op::Up, trigger));
+    }
+    for k in press_prefix.iter().rev() {
+        out.push(Atom::key(last_up, resolved_up_order, Op::Up, k));
+    }
+    Ok(())
 }
 
 fn merge_direction_holds(out: &mut Vec<Atom>, dir_requests: HashMap<String, Vec<(i64, i64)>>) {

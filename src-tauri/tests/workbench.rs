@@ -1088,3 +1088,268 @@ fn chord_pacing_adds_lead_and_trail_delays_for_modifiers() {
         Duration::ZERO
     );
 }
+
+#[test]
+fn rapid_tap_expands_within_window_with_chords_directions_loops_and_validation() {
+    use yysls_dummy_tool::recording::{convert_with_ops, mark_raw, RecordedOp};
+
+    let mut p = presets().remove(0);
+
+    // 1. Standard action rapid tap: 200ms window with 40ms interval / 20ms hold -> 5 taps
+    let mut s1 = Step::new(Kind::Action, "飞鸿踏雪", 10_000, 200_000);
+    s1.action = "special".into();
+    s1.rapid_tap = Some(RapidTap {
+        interval_us: 40_000,
+        hold_us: 20_000,
+    });
+    s1.direction = vec!["move_forward".into(), "move_left".into()];
+    s1.dir_lead_us = Some(10_000);
+
+    // 2. Chord action rapid tap: prefix K162 held once, trigger K81 rapid-tapped in 135ms -> 4 taps (tail 15ms >= 10ms)
+    p.keymap
+        .bindings
+        .insert("skill".into(), vec!["K162".into(), "K81".into()]);
+    let mut s2 = Step::new(Kind::Action, "组合速点", 250_000, 135_000);
+    s2.action = "skill".into();
+    s2.rapid_tap = Some(RapidTap {
+        interval_us: 40_000,
+        hold_us: 20_000,
+    });
+
+    // 3. Recorded combo rapid tap + short window clamping (122ms -> 3 taps since 2ms < 10ms, 15ms -> 1 tap, 0ms -> 1 tap)
+    assert_eq!(
+        rapid_tap_schedule(
+            0,
+            122_000,
+            &RapidTap {
+                interval_us: 40_000,
+                hold_us: 20_000
+            }
+        ),
+        vec![(0, 20_000), (40_000, 60_000), (80_000, 100_000)]
+    );
+    assert_eq!(
+        rapid_tap_schedule(
+            1_000,
+            15_000,
+            &RapidTap {
+                interval_us: 40_000,
+                hold_us: 20_000
+            }
+        ),
+        vec![(1_000, 16_000)]
+    );
+    assert_eq!(
+        rapid_tap_schedule(
+            5_000,
+            0,
+            &RapidTap {
+                interval_us: 40_000,
+                hold_us: 20_000
+            }
+        ),
+        vec![(5_000, 5_000)]
+    );
+
+    let mut s3 = Step::new(Kind::Combo, "录制速点", 420_000, 80_000);
+    s3.action = "light".into();
+    s3.recorded_chord = vec!["M1".into()];
+    s3.atoms = vec![
+        Atom::key(0, 1, Op::Down, "M1"),
+        Atom::key(80_000, 2, Op::Up, "M1"),
+    ];
+    s3.rapid_tap = Some(RapidTap {
+        interval_us: 40_000,
+        hold_us: 20_000,
+    });
+
+    // 4. Loop body containing a rapid-tap Action
+    let mut loop_body = Step::new(Kind::Action, "循环轻击", 0, 80_000);
+    loop_body.action = "light".into();
+    loop_body.rapid_tap = Some(RapidTap {
+        interval_us: 40_000,
+        hold_us: 20_000,
+    });
+    let mut s4 = Step::new(Kind::Loop, "循环", 520_000, 180_000);
+    s4.count = 2;
+    s4.gap_us = 20_000;
+    s4.body = vec![loop_body];
+
+    let mut nodes = vec![
+        Step::new(Kind::Start, "开始", 0, 0),
+        s1,
+        s2,
+        s3,
+        s4,
+        Step::new(Kind::End, "结束", 720_000, 0),
+    ];
+    link(&mut nodes);
+    p.rotation.nodes = nodes;
+
+    let plan = compile(&p).unwrap();
+
+    // s1 trigger K192 has 5 taps in [10_000, 210_000]
+    let k192: Vec<_> = plan
+        .events
+        .iter()
+        .filter(|a| a.code == "K192")
+        .map(|a| (a.at_us, a.op))
+        .collect();
+    assert_eq!(
+        k192,
+        [
+            (10_000, Op::Down),
+            (30_000, Op::Up),
+            (50_000, Op::Down),
+            (70_000, Op::Up),
+            (90_000, Op::Down),
+            (110_000, Op::Up),
+            (130_000, Op::Down),
+            (150_000, Op::Up),
+            (170_000, Op::Down),
+            (190_000, Op::Up),
+        ]
+    );
+
+    // Direction W (K87) stays smoothly held across s1
+    let w_events: Vec<_> = plan
+        .events
+        .iter()
+        .filter(|a| a.code == "K87")
+        .map(|a| (a.at_us, a.op))
+        .collect();
+    assert_eq!(w_events, [(0, Op::Down), (210_000, Op::Up)]);
+
+    // s2 chord: K162 held once [250_000, 385_000], K81 rapid-tapped 4 times
+    let k162: Vec<_> = plan
+        .events
+        .iter()
+        .filter(|a| a.code == "K162")
+        .map(|a| (a.at_us, a.op))
+        .collect();
+    assert_eq!(k162, [(250_000, Op::Down), (385_000, Op::Up)]);
+    let k81_downs = plan
+        .events
+        .iter()
+        .filter(|a| a.code == "K81" && a.op == Op::Down)
+        .count();
+    assert_eq!(k81_downs, 4);
+
+    // s3 (2 taps) + s4 (2 iterations * 2 taps) = 6 M1 downs
+    let m1_downs = plan
+        .events
+        .iter()
+        .filter(|a| a.code == "M1" && a.op == Op::Down)
+        .count();
+    assert_eq!(m1_downs, 6);
+
+    // Execute through engine::execute to verify balanced key state
+    let cancel = AtomicBool::new(false);
+    let mut backend = Receiver {
+        held: HashSet::new(),
+        cause: "ok",
+        cancel: &cancel,
+    };
+    let mut fast_plan = plan.clone();
+    for ev in &mut fast_plan.events {
+        ev.at_us /= 50;
+    }
+    fast_plan.duration_us /= 50;
+    let report = execute(&fast_plan, &mut backend, &cancel, |_, _| {});
+    assert_eq!(report.reason, "完成");
+    assert!(backend.held.is_empty());
+
+    // Validation error checks
+    let mut bad_hold = p.clone();
+    bad_hold.rotation.nodes[1].rapid_tap = Some(RapidTap {
+        interval_us: 20_000,
+        hold_us: 20_000,
+    });
+    assert!(compile(&bad_hold).is_err());
+
+    let mut bad_wheel = p.clone();
+    bad_wheel.rotation.nodes[1].action = "switch_scroll".into();
+    assert!(compile(&bad_wheel).is_err());
+
+    let mut bad_wait = p.clone();
+    let mut wait = Step::new(Kind::Wait, "等待", 10_000, 100_000);
+    wait.rapid_tap = Some(RapidTap {
+        interval_us: 40_000,
+        hold_us: 20_000,
+    });
+    bad_wait.rotation.nodes = vec![
+        Step::new(Kind::Start, "开始", 0, 0),
+        wait,
+        Step::new(Kind::End, "结束", 200_000, 0),
+    ];
+    link(&mut bad_wait.rotation.nodes);
+    assert!(compile(&bad_wait).is_err());
+
+    // MAX_EVENTS overflow guard
+    let mut huge = presets().remove(0);
+    let mut mega = Step::new(Kind::Action, "超长速点", 0, 600_000_000);
+    mega.action = "special".into();
+    mega.rapid_tap = Some(RapidTap {
+        interval_us: 5_000,
+        hold_us: 2_000,
+    });
+    huge.rotation.nodes = vec![
+        Step::new(Kind::Start, "开始", 0, 0),
+        mega,
+        Step::new(Kind::End, "结束", 600_000_000, 0),
+    ];
+    link(&mut huge.rotation.nodes);
+    assert!(compile(&huge).is_err());
+
+    // Recording conversion preserves rapid_tap
+    let mut session: RecordingSession =
+        serde_json::from_str(include_str!("../../examples/recording-sample.json")).unwrap();
+    session.project.keymap = keymap_presets()[0].clone();
+    session.duration_us = 1_000_000;
+    (session.raw, session.truncated) = mark_raw(vec![
+        Atom::key(100_000, 1, Op::Down, "K192"),
+        Atom::key(300_000, 2, Op::Up, "K192"),
+    ]);
+    let ops = vec![RecordedOp {
+        id: "rec-rapid".into(),
+        enabled: true,
+        kind: Kind::Action,
+        action: "special".into(),
+        label: "飞鸿踏雪".into(),
+        weapon: Some(0),
+        start_us: 100_000,
+        duration_us: 200_000,
+        direction: vec![],
+        dir_lead_us: None,
+        rapid_tap: Some(RapidTap {
+            interval_us: 40_000,
+            hold_us: 20_000,
+        }),
+        atoms: vec![
+            Atom::key(0, 1, Op::Down, "K192"),
+            Atom::key(200_000, 2, Op::Up, "K192"),
+        ],
+        recorded_chord: vec!["K192".into()],
+        down_order: 1,
+        up_order: 2,
+        repaired: false,
+        mash_burst: vec![],
+        selected_tap: 0,
+    }];
+    let converted = convert_with_ops(&session, &ops, 0, session.duration_us).unwrap();
+    assert_eq!(
+        converted.rotation.nodes[1].rapid_tap,
+        Some(RapidTap {
+            interval_us: 40_000,
+            hold_us: 20_000
+        })
+    );
+    assert_eq!(compile(&converted).unwrap().events.len(), 10);
+
+    // Legacy JSON without rapid_tap deserializes cleanly
+    let legacy: Step = serde_json::from_str(
+        r#"{"id":"legacy","kind":"action","label":"轻击","start_us":0,"duration_us":50000,"action":"light"}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy.rapid_tap, None);
+}

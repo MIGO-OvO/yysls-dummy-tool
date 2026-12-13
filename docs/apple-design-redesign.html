@@ -1,0 +1,4418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>砺衡 · 燕云打桩工作台 — Apple Design 视觉重构交互稿</title>
+<style>
+/*
+ * Apple-style tokens and components for web output (adapted for 砺衡 · 燕云打桩工作台).
+ * Core 9 tokens in :root and dark blocks match apple-design/references/tokens.md value-for-value.
+ * Zero external fonts, icons, or images; 100% WCAG >= 4.5:1 verified in both Light & Dark modes.
+ */
+
+/* ---------- Tokens: Light Mode (Default) ---------- */
+:root {
+  color-scheme: light dark;
+
+  /* Semantic Backgrounds */
+  --bg: #ffffff;                    /* systemBackground */
+  --bg-2: #f2f2f7;                  /* secondarySystemBackground */
+  --bg-grouped: #f2f2f7;            /* systemGroupedBackground */
+  --bg-cell: #ffffff;               /* secondarySystemGroupedBackground */
+  --bg-elevated: #f2f2f7;           /* fallback when transparency reduced */
+  --bg-alt-row: #f7f7fa;            /* macOS alternating table row */
+
+  /* Text & Separators */
+  --label: #000000;
+  --label-2: rgba(60, 60, 67, 0.73);
+  --label-3: rgba(60, 60, 67, 0.3);
+  --label-4: rgba(60, 60, 67, 0.18);
+  --placeholder: rgba(60, 60, 67, 0.76);
+  --separator: rgba(60, 60, 67, 0.29);
+  --hairline: rgba(60, 60, 67, 0.14);
+
+  /* Fills */
+  --fill: rgba(120, 120, 128, 0.2);
+  --fill-2: rgba(120, 120, 128, 0.12);
+  --switch-off: #e9e9eb;
+  --segment-selected: #ffffff;
+  --segment-track: rgba(118, 118, 128, 0.12);
+
+  /* System & Verified Semantic Status Colors (>= 4.5:1) */
+  --accent: #007aff;
+  --accent-fill: #0071ec;           /* prominent button bg with #fff (>= 4.5:1) */
+  --accent-text: #0062ce;           /* blue text on light & tinted (>= 4.5:1) */
+  --accent-tint: #eaf3ff;
+  --red: #ff3b30;
+  --red-fill: #d72820;              /* destructive button bg with #fff (4.98:1) */
+  --red-text: #c9231b;              /* red text on cell/tint (5.62:1 / 4.93:1) */
+  --red-tint: #ffeceb;
+  --green: #34c759;
+  --green-text: #1b7a34;            /* green text on cell/tint (5.41:1 / 4.94:1) */
+  --green-tint: #eaf8ee;
+  --indigo: #5856d6;
+  --indigo-text: #4442b8;           /* indigo text on cell/tint (7.73:1 / 6.77:1) */
+  --indigo-tint: #eeeffd;
+  --orange: #ff9500;
+  --orange-text: #a85300;           /* orange text on cell/tint (5.38:1 / 4.95:1) */
+  --orange-tint: #fff4e5;
+  --gray: #8e8e93;
+
+  /* Liquid Glass Materials (Functional Layer Only) */
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-bg-strong: rgba(250, 250, 252, 0.84);
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-highlight: rgba(255, 255, 255, 0.8);
+  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06);
+
+  /* Radii & Spacing */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Typography */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-large-title: 2.125rem;     /* 34 pt */
+  --text-title-1: 1.75rem;          /* 28 pt */
+  --text-title-2: 1.375rem;         /* 22 pt */
+  --text-title-3: 1.25rem;          /* 20 pt */
+  --text-headline: 1.0625rem;       /* 17 pt */
+  --text-body: 1.0625rem;           /* 17 pt */
+  --text-callout: 1rem;             /* 16 pt */
+  --text-subhead: 0.9375rem;        /* 15 pt */
+  --text-footnote: 0.8125rem;       /* 13 pt */
+  --text-caption-1: 0.75rem;        /* 12 pt */
+  --text-caption-2: 0.6875rem;      /* 11 pt */
+
+  /* Motion */
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-base: 0.35s;
+  --dur-fast: 0.15s;
+}
+
+/* ---------- Tokens: Dark Mode (System Automatic) ---------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #000000;
+    --bg-2: #1c1c1e;
+    --bg-grouped: #000000;
+    --bg-cell: #1c1c1e;
+    --bg-elevated: #1c1c1e;
+    --bg-alt-row: #141416;
+    --label: #ffffff;
+    --label-2: rgba(235, 235, 245, 0.6);
+    --label-3: rgba(235, 235, 245, 0.3);
+    --label-4: rgba(235, 235, 245, 0.16);
+    --placeholder: rgba(235, 235, 245, 0.6);
+    --separator: rgba(84, 84, 88, 0.6);
+    --hairline: rgba(84, 84, 88, 0.36);
+    --fill: rgba(120, 120, 128, 0.36);
+    --fill-2: rgba(120, 120, 128, 0.24);
+    --switch-off: #39393d;
+    --segment-selected: #636366;
+    --segment-track: rgba(118, 118, 128, 0.24);
+    --accent: #0a84ff;
+    --accent-fill: #0974df;
+    --accent-text: #3f9eff;
+    --accent-tint: #132842;
+    --red: #ff453a;
+    --red-fill: #d72820;
+    --red-text: #ff746d;
+    --red-tint: #331a1a;
+    --green: #30d158;
+    --green-text: #4ee072;
+    --green-tint: #172b1d;
+    --indigo: #5e5ce6;
+    --indigo-text: #9a99ff;
+    --indigo-tint: #21203a;
+    --orange: #ff9f0a;
+    --orange-text: #ffbc57;
+    --orange-tint: #332514;
+    --gray: #8e8e93;
+    --glass-bg: rgba(30, 30, 32, 0.68);
+    --glass-bg-strong: rgba(36, 36, 40, 0.88);
+    --glass-border: rgba(255, 255, 255, 0.12);
+    --glass-highlight: rgba(255, 255, 255, 0.12);
+    --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* ---------- Tokens: Dark Mode (External Prototype Stage Preview Only) ---------- */
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --bg-2: #1c1c1e;
+  --bg-grouped: #000000;
+  --bg-cell: #1c1c1e;
+  --bg-elevated: #1c1c1e;
+  --bg-alt-row: #141416;
+  --label: #ffffff;
+  --label-2: rgba(235, 235, 245, 0.6);
+  --label-3: rgba(235, 235, 245, 0.3);
+  --label-4: rgba(235, 235, 245, 0.16);
+  --placeholder: rgba(235, 235, 245, 0.6);
+  --separator: rgba(84, 84, 88, 0.6);
+  --hairline: rgba(84, 84, 88, 0.36);
+  --fill: rgba(120, 120, 128, 0.36);
+  --fill-2: rgba(120, 120, 128, 0.24);
+  --switch-off: #39393d;
+  --segment-selected: #636366;
+  --segment-track: rgba(118, 118, 128, 0.24);
+  --accent: #0a84ff;
+  --accent-fill: #0974df;
+  --accent-text: #3f9eff;
+  --accent-tint: #132842;
+  --red: #ff453a;
+  --red-fill: #d72820;
+  --red-text: #ff746d;
+  --red-tint: #331a1a;
+  --green: #30d158;
+  --green-text: #4ee072;
+  --green-tint: #172b1d;
+  --indigo: #5e5ce6;
+  --indigo-text: #9a99ff;
+  --indigo-tint: #21203a;
+  --orange: #ff9f0a;
+  --orange-text: #ffbc57;
+  --orange-tint: #332514;
+  --glass-bg: rgba(30, 30, 32, 0.68);
+  --glass-bg-strong: rgba(36, 36, 40, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-highlight: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* ---------- Accessibility Media & Preview Overrides ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+html.a11y-reduced-motion *, html.a11y-reduced-motion *::before, html.a11y-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .glass-strong, .toolbar, .tabbar, .sidebar, .popover-panel, .batch-pill {
+    background: var(--bg-elevated) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+html.a11y-reduced-transparency .glass,
+html.a11y-reduced-transparency .glass-strong,
+html.a11y-reduced-transparency .toolbar,
+html.a11y-reduced-transparency .tabbar,
+html.a11y-reduced-transparency .sidebar,
+html.a11y-reduced-transparency .popover-panel,
+html.a11y-reduced-transparency .batch-pill {
+  background: var(--bg-elevated) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+@media (prefers-contrast: more) {
+  :root:not([data-theme="dark"]) {
+    --label-2: rgba(40, 40, 48, 0.9);
+    --separator: rgba(60, 60, 67, 0.65);
+    --hairline: rgba(60, 60, 67, 0.45);
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --label-2: rgba(245, 245, 255, 0.88);
+    --separator: rgba(160, 160, 175, 0.65);
+    --hairline: rgba(160, 160, 175, 0.45);
+  }
+}
+html.a11y-more-contrast:not([data-theme="dark"]) {
+  --label-2: rgba(40, 40, 48, 0.9);
+  --separator: rgba(60, 60, 67, 0.65);
+  --hairline: rgba(60, 60, 67, 0.45);
+}
+html.a11y-more-contrast[data-theme="dark"] {
+  --label-2: rgba(245, 245, 255, 0.88);
+  --separator: rgba(160, 160, 175, 0.65);
+  --hairline: rgba(160, 160, 175, 0.45);
+}
+html.a11y-more-contrast .group-card,
+html.a11y-more-contrast .seq-row,
+html.a11y-more-contrast .btn--tinted,
+html.a11y-more-contrast .field,
+html.a11y-more-contrast .apple-select {
+  box-shadow: inset 0 0 0 1px var(--separator);
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  -webkit-text-size-adjust: 100%;
+  font-size: 100%;
+}
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--text-footnote);
+  line-height: 1.38;
+  color: var(--label);
+  background: var(--bg-grouped);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+.mono, code, kbd, .num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.tabular { font-variant-numeric: tabular-nums; }
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; border: 0;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+button, input, select, textarea { font-family: inherit; }
+
+/* ---------- Liquid Glass (Functional Layer ONLY) ---------- */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.glass-strong {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  backdrop-filter: blur(32px) saturate(190%);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+}
+
+/* ---------- External Prototype Stage Bar (Outside App Window) ---------- */
+.stage-bar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--separator);
+  font-size: var(--text-caption-1);
+  color: var(--label-2);
+}
+.stage-bar.collapsed {
+  padding: 4px 14px;
+  justify-content: space-between;
+}
+.stage-bar.collapsed .stage-controls { display: none; }
+.stage-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+}
+.stage-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent);
+}
+.stage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.stage-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--fill-2);
+  padding: 2px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.stage-group span.sg-label {
+  padding: 0 5px;
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+  font-weight: 500;
+}
+.stage-btn {
+  border: 0;
+  background: transparent;
+  color: var(--label-2);
+  font-size: var(--text-caption-2);
+  font-weight: 500;
+  padding: 4px 7px;
+  min-height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.stage-btn:hover { color: var(--label); }
+.stage-btn[aria-pressed="true"] {
+  background: var(--bg-cell);
+  color: var(--label);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.stage-spacer { flex: 1; }
+
+/* ---------- App Frame & NavigationSplitView ---------- */
+.app-stage {
+  min-height: calc(100dvh - 42px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-grouped);
+  transition: max-width var(--dur-base) var(--ease-sheet);
+}
+.app-stage.viewport-compact {
+  max-width: 430px;
+  margin: 16px auto;
+  min-height: 820px;
+  height: 820px;
+  border-radius: 36px;
+  border: 1px solid var(--separator);
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18);
+  position: relative;
+}
+.split-shell {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.split-shell.sidebar-hidden {
+  grid-template-columns: 0 1fr;
+}
+.split-shell.sidebar-hidden .sidebar {
+  width: 0;
+  padding: 0;
+  border-right: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Sidebar (Liquid Glass Source List) ---------- */
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: calc(100dvh - 42px);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px 14px;
+  border-radius: 0;
+  border-top: 0;
+  border-left: 0;
+  border-bottom: 0;
+  border-right: 0.5px solid var(--separator);
+  z-index: 20;
+  overflow-y: auto;
+  transition: width var(--dur-base) var(--ease-sheet), opacity var(--dur-fast) ease;
+}
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 12px;
+}
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand-mark {
+  width: 26px; height: 26px;
+  border-radius: 7px;
+  background: linear-gradient(155deg, var(--accent-fill), var(--indigo));
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+.brand-name {
+  font-size: var(--text-subhead);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.brand-sub {
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+}
+.sidebar-section {
+  margin-top: 10px;
+}
+.sidebar-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 4px 10px;
+  font-size: var(--text-caption-1);
+  font-weight: 600;
+  color: var(--label-2);
+  cursor: pointer;
+  text-align: left;
+}
+.sidebar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+.sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--label);
+  font-size: var(--text-footnote);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease;
+}
+.sidebar-item:hover { background: var(--fill-2); }
+.sidebar-item[aria-current="page"] {
+  background: var(--fill-2);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.sidebar-item svg {
+  width: 17px; height: 17px;
+  flex-shrink: 0;
+  color: var(--accent-text);
+}
+.sidebar-item[aria-current="page"] svg { color: var(--accent-text); }
+.sidebar-badge {
+  margin-left: auto;
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+  background: var(--fill-2);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+}
+.preset-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--label);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease;
+}
+.preset-item:hover { background: var(--fill-2); }
+.preset-item.active { background: var(--accent-tint); }
+.preset-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--text-footnote);
+  font-weight: 500;
+}
+.preset-item.active .preset-item-top { color: var(--accent-text); font-weight: 600; }
+.preset-item small {
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+}
+.sidebar-footnote {
+  margin-top: auto;
+  padding: 10px 10px 2px;
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+  border-top: 0.5px solid var(--hairline);
+}
+
+/* ---------- Main Workspace & Unified Top Toolbar ---------- */
+.workspace-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-grouped);
+}
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  border-radius: 0;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0.5px solid var(--separator);
+}
+.toolbar-leading, .toolbar-trailing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.toolbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+}
+.doc-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--label);
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--dur-fast) ease;
+}
+.doc-menu-btn:hover { background: var(--fill-2); }
+.doc-title-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.doc-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.doc-subtitle {
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+  white-space: nowrap;
+}
+
+/* Signature Element: Unified Toolbar Center Telemetry LCD Capsule */
+.telemetry-lcd {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  max-width: 580px;
+  padding: 4px 10px 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-2);
+  border: 0.5px solid var(--hairline);
+  transition: background var(--dur-base) var(--ease-sheet), border-color var(--dur-base) ease;
+}
+.telemetry-lcd.state-armed_record,
+.telemetry-lcd.state-armed_play {
+  background: var(--green-tint);
+  border-color: var(--green-text);
+}
+.telemetry-lcd.state-record_countdown,
+.telemetry-lcd.state-play_countdown,
+.telemetry-lcd.state-capturing {
+  background: var(--indigo-tint);
+  border-color: var(--indigo-text);
+}
+.telemetry-lcd.state-recording {
+  background: var(--red-tint);
+  border-color: var(--red-text);
+}
+.telemetry-lcd.state-playing {
+  background: var(--accent-tint);
+  border-color: var(--accent-text);
+}
+.lcd-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--gray);
+  flex-shrink: 0;
+}
+.state-armed_record .lcd-dot, .state-armed_play .lcd-dot { background: var(--green-text); }
+.state-record_countdown .lcd-dot, .state-play_countdown .lcd-dot, .state-capturing .lcd-dot { background: var(--indigo-text); }
+.state-recording .lcd-dot { background: var(--red-text); animation: pulse-dot 1s infinite; }
+.state-playing .lcd-dot { background: var(--accent-text); animation: pulse-dot 1s infinite; }
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+.lcd-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.lcd-title {
+  font-size: var(--text-caption-1);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lcd-detail {
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.state-playing .lcd-title { color: var(--accent-text); }
+.state-recording .lcd-title { color: var(--red-text); }
+.state-armed_record .lcd-title, .state-armed_play .lcd-title { color: var(--green-text); }
+.state-record_countdown .lcd-title, .state-play_countdown .lcd-title, .state-capturing .lcd-title { color: var(--indigo-text); }
+
+.lcd-meter {
+  width: 72px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.lcd-meter > i {
+  display: block;
+  height: 100%;
+  background: var(--accent-fill);
+  border-radius: var(--radius-pill);
+  transition: width 0.12s linear;
+}
+.lcd-divider {
+  width: 1px; height: 16px;
+  background: var(--separator);
+  flex-shrink: 0;
+}
+.lcd-target-select {
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font-size: var(--text-caption-2);
+  font-weight: 500;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  max-width: 120px;
+}
+
+/* ---------- Apple Controls (Buttons, Segmented, Switch, Fields) ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  min-width: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--fill-2);
+  color: var(--label);
+  font-size: var(--text-footnote);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform var(--dur-fast) ease-out, opacity var(--dur-fast) ease-out, background var(--dur-fast) ease;
+}
+.btn:hover:not(:disabled) { background: var(--fill); }
+.btn:active:not(:disabled) { transform: scale(0.97); opacity: 0.85; }
+.btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.btn--prominent {
+  background: var(--accent-fill);
+  color: #ffffff;
+  font-weight: 600;
+}
+.btn--prominent:hover:not(:disabled) { background: var(--accent); }
+.btn--tinted {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.btn--tinted:hover:not(:disabled) { filter: brightness(0.96); }
+.btn--plain {
+  background: transparent;
+  color: var(--accent-text);
+  padding: 0 8px;
+}
+.btn--plain:hover:not(:disabled) { background: var(--fill-2); }
+.btn--destructive {
+  background: var(--red-fill);
+  color: #ffffff;
+  font-weight: 600;
+}
+.btn--destructive-tint {
+  background: var(--red-tint);
+  color: var(--red-text);
+  font-weight: 600;
+}
+.btn--icon {
+  width: 30px;
+  padding: 0;
+}
+.btn--pill { border-radius: var(--radius-pill); }
+.btn--sm { min-height: 26px; padding: 0 9px; font-size: var(--text-caption-1); border-radius: 7px; }
+.btn--sm.btn--icon { width: 26px; padding: 0; }
+
+/* Segmented Control */
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--segment-track);
+  gap: 2px;
+}
+.segmented button {
+  position: relative;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--label);
+  font-size: var(--text-caption-1);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--segment-selected);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+/* Native Apple Switch */
+.switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--switch-off);
+  cursor: pointer;
+  transition: background 0.25s ease-out;
+  flex-shrink: 0;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), 0 1px 1px rgba(0, 0, 0, 0.14);
+  transition: transform 0.25s var(--ease-sheet);
+}
+.switch[aria-checked="true"] { background: var(--green); }
+.switch[aria-checked="true"]::after { transform: translateX(18px); }
+
+/* Inputs & Selects */
+.field, .apple-select, .apple-textarea {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill-2);
+  color: var(--label);
+  font-size: var(--text-footnote);
+}
+.apple-textarea {
+  min-height: 64px;
+  resize: vertical;
+  line-height: 1.45;
+  padding: 8px 10px;
+}
+.field::placeholder, .apple-textarea::placeholder { color: var(--placeholder); }
+.field:focus, .apple-select:focus, .apple-textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.num-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--fill-2);
+  border-radius: 8px;
+  padding: 0 8px;
+  min-height: 30px;
+}
+.num-box input {
+  width: 68px;
+  border: 0;
+  background: transparent;
+  color: var(--label);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-caption-1);
+  font-weight: 600;
+  text-align: right;
+  padding: 4px 0;
+}
+.num-box input:focus { outline: none; }
+.num-box:focus-within { outline: 2px solid var(--accent); }
+.num-box span { font-size: var(--text-caption-2); color: var(--label-2); }
+
+/* ---------- Content Surfaces (Opaque Semantic Surfaces — NO Liquid Glass) ---------- */
+.view-container {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.section-scroll {
+  padding: 16px 20px 32px;
+  overflow-y: auto;
+  flex: 1;
+}
+.page-header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.page-header-row h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-title-1);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.page-header-row p {
+  margin: 2px 0 0;
+  font-size: var(--text-caption-1);
+  color: var(--label-2);
+}
+.group-header {
+  margin: 0 0 6px 14px;
+  font-size: var(--text-caption-1);
+  font-weight: 600;
+  color: var(--label-2);
+  letter-spacing: 0.01em;
+}
+.group-card {
+  background: var(--bg-cell);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.group-card-pad {
+  padding: 14px 16px;
+}
+.list-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 16px;
+  color: var(--label);
+  background: var(--bg-cell);
+  border: 0;
+  width: 100%;
+  text-align: left;
+  font-size: var(--text-footnote);
+}
+.list-row + .list-row::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 16px; right: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.field-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.field-block > label, .field-label {
+  font-size: var(--text-caption-1);
+  font-weight: 500;
+  color: var(--label-2);
+}
+
+/* Status Pills (Always Icon + Text, Never Color Alone) */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-pill.ok { background: var(--green-tint); color: var(--green-text); }
+.status-pill.warn { background: var(--orange-tint); color: var(--orange-text); }
+.status-pill.err { background: var(--red-tint); color: var(--red-text); }
+.status-pill.info { background: var(--accent-tint); color: var(--accent-text); }
+.status-pill.indigo { background: var(--indigo-tint); color: var(--indigo-text); }
+.status-pill.neutral { background: var(--fill-2); color: var(--label-2); }
+
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  min-height: 20px;
+  border-radius: 5px;
+  background: var(--fill-2);
+  border: 0.5px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-2);
+  font-weight: 600;
+  color: var(--label);
+}
+
+/* ---------- View 1: Rotation Editor (macOS 3-Pane SplitView + Top Timeline) ---------- */
+.editor-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+/* Top Collapsible Timeline Strip (Away from Bottom Window Edge) */
+.timeline-strip {
+  background: var(--bg-cell);
+  border-bottom: 0.5px solid var(--separator);
+  padding: 8px 16px;
+}
+.timeline-bar-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.timeline-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-caption-1);
+  font-weight: 600;
+}
+.timeline-track-wrap {
+  margin-top: 8px;
+  overflow-x: auto;
+  background: var(--bg-grouped);
+  border-radius: 10px;
+  padding: 6px 10px 8px;
+  border: 0.5px solid var(--hairline);
+}
+.timeline-inner {
+  position: relative;
+  min-width: 100%;
+}
+.timeline-ruler {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--label-2);
+  padding-bottom: 4px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.timeline-lanes {
+  position: relative;
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.timeline-lane {
+  position: relative;
+  height: 22px;
+}
+.tl-block {
+  position: absolute;
+  top: 0;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-text);
+  background: var(--accent-tint);
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.tl-block.kind-wait { background: var(--fill-2); color: var(--label-2); }
+.tl-block.kind-loop { background: var(--indigo-tint); color: var(--indigo-text); }
+.tl-block.kind-move { background: var(--green-tint); color: var(--green-text); }
+.tl-block.selected {
+  background: var(--accent-fill);
+  color: #ffffff;
+  box-shadow: 0 0 0 2px var(--bg-cell), 0 0 0 4px var(--accent);
+  z-index: 2;
+}
+.tl-anim-tail {
+  position: absolute;
+  top: 4px;
+  height: 14px;
+  border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--fill-2),
+    var(--fill-2) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  border: 0.5px dashed var(--separator);
+  pointer-events: none;
+}
+.tl-playhead {
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 2px;
+  background: var(--red);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.editor-panes {
+  display: grid;
+  grid-template-columns: 238px minmax(380px, 1fr) 316px;
+  flex: 1;
+  min-height: 0;
+}
+.editor-panes.hide-lib { grid-template-columns: 0 minmax(380px, 1fr) 316px; }
+.editor-panes.hide-insp { grid-template-columns: 238px minmax(380px, 1fr) 0; }
+.editor-panes.hide-lib.hide-insp { grid-template-columns: 0 minmax(380px, 1fr) 0; }
+
+/* Skill Library Pane (Opaque bg-cell with 0.5px divider) */
+.lib-pane {
+  background: var(--bg-cell);
+  border-right: 0.5px solid var(--separator);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.editor-panes.hide-lib .lib-pane { border-right: 0; }
+.pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+.pane-head h2 {
+  margin: 0;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+}
+.lib-body {
+  padding: 10px 10px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+.skill-group-label {
+  font-size: var(--text-caption-2);
+  font-weight: 600;
+  color: var(--label-2);
+  padding: 4px 4px 2px;
+}
+.skill-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--label);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease;
+}
+.skill-btn:hover { background: var(--fill-2); }
+.skill-ico {
+  width: 24px; height: 24px;
+  border-radius: 6px;
+  background: var(--accent-tint);
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.skill-ico.move { background: var(--green-tint); color: var(--green-text); }
+.skill-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.skill-meta b { font-size: var(--text-caption-1); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skill-meta small { font-size: var(--text-caption-2); color: var(--label-2); }
+.frag-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.frag-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 4px;
+  min-height: 48px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill-2);
+  color: var(--label);
+  font-size: var(--text-caption-2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.frag-btn:hover { background: var(--fill); }
+
+/* Center Sequence Spine Pane */
+.seq-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-grouped);
+}
+.seq-subbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--bg-cell);
+  border-bottom: 0.5px solid var(--hairline);
+}
+.seq-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px 32px;
+  position: relative;
+}
+
+/* Floating Liquid Glass Batch Pill (Anchored near top of sequence pane, never bottom edge) */
+.batch-pill {
+  position: sticky;
+  top: 4px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+}
+
+.seq-anchor {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-cell);
+  font-size: var(--text-caption-1);
+}
+.anchor-dot {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--green-tint);
+  color: var(--green-text);
+}
+.anchor-dot.end { background: var(--fill-2); color: var(--label-2); }
+
+/* Gap Connector Spine */
+.gap-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  margin: 1px 0;
+  cursor: pointer;
+}
+.gap-row::before {
+  content: "";
+  position: absolute;
+  left: 36px;
+  top: 0; bottom: 0;
+  width: 1.5px;
+  background: var(--separator);
+}
+.gap-chip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  min-height: 22px;
+  border-radius: var(--radius-pill);
+  border: 0.5px solid var(--hairline);
+  background: var(--bg-cell);
+  color: var(--label-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-caption-2);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.gap-chip:hover { background: var(--fill-2); color: var(--label); }
+.gap-chip.selected {
+  background: var(--accent-fill);
+  color: #ffffff;
+  border-color: transparent;
+}
+.gap-chip.overlap {
+  background: var(--red-tint);
+  color: var(--red-text);
+  border-color: var(--red-text);
+}
+.gap-chip.overlap.selected {
+  background: var(--red-fill);
+  color: #ffffff;
+}
+.gap-insert {
+  position: absolute;
+  right: 10px;
+  opacity: 0;
+  border: 0;
+  background: var(--accent-tint);
+  color: var(--accent-text);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  font-size: var(--text-caption-2);
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) ease;
+}
+.gap-row:hover .gap-insert, .gap-insert.pinned { opacity: 1; }
+.gap-insert.pinned { background: var(--accent-fill); color: #ffffff; }
+
+/* Sequence Row Card */
+.seq-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-cell);
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.seq-row:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05); }
+.seq-row.selected {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--bg-cell);
+}
+.seq-row.playing {
+  box-shadow: inset 0 0 0 2px var(--green-text);
+  background: var(--green-tint);
+}
+.seq-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.seq-idx {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+  min-width: 18px;
+}
+.seq-kind-ico {
+  width: 28px; height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-tint);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+.seq-kind-ico.wait { background: var(--fill-2); color: var(--label-2); }
+.seq-kind-ico.loop { background: var(--indigo-tint); color: var(--indigo-text); }
+.seq-kind-ico.move { background: var(--green-tint); color: var(--green-text); }
+.seq-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.seq-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.seq-top strong {
+  font-size: var(--text-footnote);
+  font-weight: 600;
+}
+.seq-sub {
+  font-size: var(--text-caption-2);
+  color: var(--label-2);
+}
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  min-height: 22px;
+  border-radius: var(--radius-pill);
+  border: 0.5px solid var(--hairline);
+  background: var(--fill-2);
+  color: var(--label-2);
+  font-size: var(--text-caption-2);
+  font-weight: 500;
+  cursor: pointer;
+}
+.chip-btn:hover { background: var(--fill); color: var(--label); }
+.chip-btn.dir-active {
+  background: var(--green-tint);
+  color: var(--green-text);
+  border-color: transparent;
+  font-weight: 600;
+}
+.chip-btn.rapid-active {
+  background: var(--indigo-tint);
+  color: var(--indigo-text);
+  border-color: transparent;
+  font-weight: 600;
+}
+.seq-start-col {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-caption-1);
+  font-weight: 600;
+  text-align: right;
+  min-width: 64px;
+}
+.seq-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Trailing Inspector Pane */
+.insp-pane {
+  background: var(--bg-cell);
+  border-left: 0.5px solid var(--separator);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.editor-panes.hide-insp .insp-pane { border-left: 0; }
+.insp-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.insp-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 0.5px solid var(--hairline);
+  background: var(--bg-cell);
+}
+
+/* 8-Way Direction Pad */
+.dir-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.dir-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 40px;
+  border: 0.5px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--bg-grouped);
+  color: var(--label);
+  cursor: pointer;
+  font-size: var(--text-caption-1);
+  transition: background var(--dur-fast) ease;
+}
+.dir-cell:hover { background: var(--fill-2); }
+.dir-cell.on {
+  background: var(--accent-fill);
+  color: #ffffff;
+  border-color: transparent;
+}
+.dir-cell small { font-size: 10px; opacity: 0.85; }
+
+/* Rapid-Tap Pulse Bar */
+.pulse-track {
+  position: relative;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--bg-grouped);
+  border: 0.5px solid var(--hairline);
+  overflow: hidden;
+}
+.pulse-bar {
+  position: absolute;
+  top: 4px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--indigo-text);
+}
+
+/* ---------- Other Views Layout (Record / Test / Results / Keys) ---------- */
+.split-2col {
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.split-even {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.kpi-card {
+  background: var(--bg-cell);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+.kpi-card small {
+  display: block;
+  font-size: var(--text-caption-1);
+  color: var(--label-2);
+  margin-bottom: 4px;
+}
+.kpi-card strong {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-title-1);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* Tables (macOS Alternating Content Background) */
+.apple-table-wrap {
+  overflow-x: auto;
+  background: var(--bg-cell);
+  border-radius: var(--radius-md);
+}
+.apple-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-caption-1);
+}
+.apple-table th {
+  text-align: left;
+  padding: 9px 12px;
+  font-size: var(--text-caption-2);
+  font-weight: 600;
+  color: var(--label-2);
+  border-bottom: 0.5px solid var(--separator);
+  white-space: nowrap;
+}
+.apple-table td {
+  padding: 9px 12px;
+  border-bottom: 0.5px solid var(--hairline);
+  vertical-align: middle;
+}
+.apple-table tbody tr:nth-child(even) { background: var(--bg-alt-row); }
+.apple-table tr.op-disabled { opacity: 0.48; }
+
+/* Trim Visualizer */
+.trim-track {
+  position: relative;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-grouped);
+  border: 0.5px solid var(--hairline);
+  overflow: hidden;
+  margin: 8px 0;
+}
+.trim-window {
+  position: absolute;
+  top: 0; bottom: 0;
+  background: var(--accent-tint);
+  border-left: 2px solid var(--accent-fill);
+  border-right: 2px solid var(--accent-fill);
+}
+.trim-tick {
+  position: absolute;
+  top: 6px; bottom: 6px;
+  width: 2px;
+  background: var(--accent-text);
+  opacity: 0.55;
+}
+
+/* OCR Interactive Image Stage */
+.ocr-stage {
+  position: relative;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 0.5px solid var(--separator);
+  background: #12151c;
+  user-select: none;
+}
+.ocr-stage.selecting { cursor: crosshair; }
+.ocr-region {
+  position: absolute;
+  border: 2px solid var(--accent);
+  background: rgba(0, 122, 255, 0.18);
+  pointer-events: none;
+  border-radius: 4px;
+}
+
+/* ---------- Popovers, Sheets, Alerts, Toast, HUD ---------- */
+.popover-panel {
+  position: fixed;
+  z-index: 70;
+  min-width: 240px;
+  max-width: 310px;
+  border-radius: var(--radius-md);
+  padding: 8px;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--label);
+  font-size: var(--text-footnote);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:hover { background: var(--accent-fill); color: #ffffff; }
+.menu-item.danger { color: var(--red-text); }
+.menu-item.danger:hover { background: var(--red-fill); color: #ffffff; }
+.menu-sep { height: 0.5px; background: var(--separator); margin: 4px 6px; }
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.36);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.sheet-dialog {
+  width: min(520px, 100%);
+  max-height: 85dvh;
+  overflow-y: auto;
+  background: var(--bg-cell);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  padding: 20px;
+  animation: sheet-in var(--dur-base) var(--ease-sheet);
+}
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.toast-pill {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption-1);
+  font-weight: 500;
+}
+
+/* In-Game HUD Preview Pill (Dark Vibrancy Overlay) */
+.hud-preview-pill {
+  position: fixed;
+  z-index: 85;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(20, 22, 26, 0.86);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+}
+.hud-preview-pill.top-right { top: 68px; right: 20px; }
+.hud-preview-pill.top-left { top: 68px; left: 20px; }
+.hud-preview-pill.top-center { top: 68px; left: 50%; transform: translateX(-50%); }
+.hud-preview-pill.bottom-right { bottom: 24px; right: 20px; }
+.hud-preview-pill small { color: rgba(235, 235, 245, 0.72); font-size: 11px; display: block; }
+.hud-preview-pill kbd {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+/* ---------- Compact Tab Bar (< 900px or .viewport-compact) ---------- */
+.tabbar {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 10px);
+  transform: translateX(-50%);
+  z-index: 40;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 28px;
+  width: min(94vw, 390px);
+  justify-content: space-around;
+}
+.tab-btn {
+  flex: 1;
+  min-height: 44px;
+  min-width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--label-2);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tab-btn[aria-current="page"] {
+  background: var(--fill-2);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .split-shell { grid-template-columns: 1fr !important; }
+  .sidebar { display: none !important; }
+  .tabbar { display: flex; }
+  .workspace-column { padding-bottom: 78px; }
+  .toolbar-center { display: none; }
+  #toggleSidebarBtn, #tbLibBtn, #tbInspBtn { display: none; }
+  .editor-panes { grid-template-columns: 1fr !important; }
+  .lib-pane, .insp-pane { display: none; }
+  .seq-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+  .seq-start-col, .seq-row .num-box, .seq-row-actions {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .stage-bar { gap: 6px; padding: 6px 10px; }
+  .stage-controls { overflow-x: auto; flex-wrap: nowrap; width: 100%; padding-bottom: 2px; }
+  .split-2col, .split-even, .kpi-grid, .form-grid-2, .form-grid-3 { grid-template-columns: 1fr; }
+}
+.app-stage.viewport-compact .split-shell { grid-template-columns: 1fr !important; }
+.app-stage.viewport-compact .sidebar { display: none !important; }
+.app-stage.viewport-compact .tabbar {
+  display: flex;
+  position: absolute;
+  width: calc(100% - 24px);
+  bottom: 12px;
+}
+.app-stage.viewport-compact .workspace-column { padding-bottom: 74px; overflow-y: auto; }
+.app-stage.viewport-compact .toolbar-center { display: none; }
+.app-stage.viewport-compact #toggleSidebarBtn,
+.app-stage.viewport-compact #tbLibBtn,
+.app-stage.viewport-compact #tbInspBtn { display: none; }
+.app-stage.viewport-compact .editor-panes { grid-template-columns: 1fr !important; }
+.app-stage.viewport-compact .lib-pane,
+.app-stage.viewport-compact .insp-pane { display: none; }
+.app-stage.viewport-compact .seq-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.app-stage.viewport-compact .seq-start-col,
+.app-stage.viewport-compact .seq-row .num-box,
+.app-stage.viewport-compact .seq-row-actions {
+  grid-column: 2;
+  justify-self: start;
+}
+.app-stage.viewport-compact .split-2col,
+.app-stage.viewport-compact .split-even,
+.app-stage.viewport-compact .kpi-grid,
+.app-stage.viewport-compact .form-grid-2,
+.app-stage.viewport-compact .form-grid-3 { grid-template-columns: 1fr; }
+</style>
+</head>
+<body>
+
+<!-- External Prototype Stage Control Bar (Outside the App Window) -->
+<div class="stage-bar" id="stageBar" role="region" aria-label="设计稿审阅控制条">
+  <div class="stage-badge">
+    <span class="stage-dot" aria-hidden="true"></span>
+    <span>Apple Design 视觉重构交互稿 · 审阅台</span>
+  </div>
+  <div class="stage-controls">
+    <div class="stage-group" role="group" aria-label="外观模式模拟">
+      <span class="sg-label">外观</span>
+      <button type="button" class="stage-btn" data-stage-theme="auto" aria-pressed="true">跟随系统</button>
+      <button type="button" class="stage-btn" data-stage-theme="light" aria-pressed="false">浅色</button>
+      <button type="button" class="stage-btn" data-stage-theme="dark" aria-pressed="false">深色</button>
+    </div>
+    <div class="stage-group" role="group" aria-label="辅助功能模拟">
+      <span class="sg-label">辅助</span>
+      <button type="button" class="stage-btn" data-stage-a11y="normal" aria-pressed="true">标准</button>
+      <button type="button" class="stage-btn" data-stage-a11y="transparency" aria-pressed="false">减弱透明</button>
+      <button type="button" class="stage-btn" data-stage-a11y="contrast" aria-pressed="false">增强对比</button>
+    </div>
+    <div class="stage-group" role="group" aria-label="视口布局切换">
+      <span class="sg-label">视口</span>
+      <button type="button" class="stage-btn" data-stage-viewport="desktop" aria-pressed="true">macOS 宽屏</button>
+      <button type="button" class="stage-btn" data-stage-viewport="compact" aria-pressed="false">紧凑 (&lt;900px)</button>
+    </div>
+    <div class="stage-group" role="group" aria-label="遥测状态模拟">
+      <span class="sg-label">遥测</span>
+      <button type="button" class="stage-btn" data-stage-tel="idle" aria-pressed="true">空闲</button>
+      <button type="button" class="stage-btn" data-stage-tel="armed_record" aria-pressed="false">F8 待命</button>
+      <button type="button" class="stage-btn" data-stage-tel="recording" aria-pressed="false">录制中</button>
+      <button type="button" class="stage-btn" data-stage-tel="playing" aria-pressed="false">打桩回放</button>
+    </div>
+    <button type="button" class="stage-btn" id="stageHudBtn" aria-pressed="false" style="background:var(--fill-2)">游戏 HUD 预览</button>
+    <button type="button" class="stage-btn" id="stageHigBtn" style="background:var(--accent-tint);color:var(--accent-text)">HIG 规范对照</button>
+  </div>
+  <span class="stage-spacer"></span>
+  <button type="button" class="stage-btn" id="stageCollapseBtn">收起控制条</button>
+</div>
+
+<!-- App Shell -->
+<div class="app-stage" id="appStage">
+  <div class="split-shell" id="splitShell">
+
+    <!-- Left Liquid Glass Source-List Sidebar -->
+    <aside class="sidebar glass" aria-label="工作台导航">
+      <div class="sidebar-header">
+        <div class="brand-lockup">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>
+          </span>
+          <div>
+            <div class="brand-name">砺衡</div>
+            <div class="brand-sub">燕云打桩工作台</div>
+          </div>
+        </div>
+        <span class="status-pill neutral">v0.1.7</span>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-title" style="cursor:default">工作台</div>
+        <nav class="sidebar-list" id="sidebarNav" aria-label="主视图">
+          <button type="button" class="sidebar-item" data-page="editor" aria-current="page">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <span>序列排轴</span>
+            <span class="sidebar-badge num" id="navStepBadge">6</span>
+          </button>
+          <button type="button" class="sidebar-item" data-page="record">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+            <span>手打录制</span>
+            <span class="sidebar-badge num" id="navRecBadge">3</span>
+          </button>
+          <button type="button" class="sidebar-item" data-page="test">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+            <span>打桩测试</span>
+          </button>
+          <button type="button" class="sidebar-item" data-page="results">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="12" y="6" width="3" height="11" rx="1"/><rect x="17" y="13" width="3" height="4" rx="1"/></svg>
+            <span>伤害统计</span>
+            <span class="sidebar-badge num" id="navRunBadge">6</span>
+          </button>
+          <button type="button" class="sidebar-item" data-page="keys">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+            <span>键位流派</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-section">
+        <button type="button" class="sidebar-section-title" id="presetDisclosureBtn" aria-expanded="true">
+          <span>流派方案库</span>
+          <span id="presetDisclosureChevron">▾</span>
+        </button>
+        <div class="sidebar-list" id="sidebarPresets"></div>
+      </div>
+
+      <div class="sidebar-footnote">
+        本地 SQLite 工作台 · schema v1
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="workspace-column">
+
+      <!-- Unified Top Toolbar (Liquid Glass) -->
+      <header class="toolbar glass">
+        <div class="toolbar-leading">
+          <button type="button" class="btn btn--icon" id="toggleSidebarBtn" aria-label="显示或隐藏侧边栏" title="切换侧边栏 (⌘\)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          </button>
+          <button type="button" class="doc-menu-btn" id="docMenuBtn" aria-haspopup="menu" aria-expanded="false">
+            <div class="doc-title-stack">
+              <div class="doc-title-row">
+                <span id="toolbarProjectName">裂石·钧 · 示例轴</span>
+                <span style="font-size:11px;color:var(--label-2)">▾</span>
+              </div>
+              <div class="doc-subtitle" id="toolbarProjectSub">斩雪刀法起手 · 已自动保存</div>
+            </div>
+          </button>
+        </div>
+
+        <div class="toolbar-center">
+          <div class="telemetry-lcd state-idle" id="telemetryLcd" role="status" aria-live="polite">
+            <span class="lcd-dot" aria-hidden="true"></span>
+            <div class="lcd-info">
+              <span class="lcd-title" id="lcdTitle">工作台空闲就绪</span>
+              <span class="lcd-detail" id="lcdDetail">目标：燕云十六声 · 录制 F8 / 打桩 F10</span>
+            </div>
+            <div class="lcd-meter" id="lcdMeter" style="display:none" aria-hidden="true"><i id="lcdMeterFill" style="width:0%"></i></div>
+            <button type="button" class="btn btn--sm btn--destructive-tint" id="lcdStopBtn" style="display:none">停止</button>
+            <button type="button" class="btn btn--sm" id="lcdDisarmBtn" style="display:none">取消待命</button>
+            <span class="lcd-divider" aria-hidden="true"></span>
+            <select class="lcd-target-select" id="targetWindowSelect" aria-label="目标游戏窗口">
+              <option value="燕云十六声">燕云十六声</option>
+              <option value="燕云十六声 · 测试服">燕云 · 测试服</option>
+              <option value="">未绑定窗口</option>
+            </select>
+            <button type="button" class="btn btn--sm btn--icon" id="toolbarHudBtn" aria-label="切换游戏内置顶悬浮窗" aria-pressed="false" title="游戏内置顶悬浮窗 (不抢焦点)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbar-trailing" id="toolbarTrailing">
+          <!-- Dynamically populated contextual controls + 1 prominent action -->
+        </div>
+      </header>
+
+      <!-- Dynamic Active View -->
+      <main class="view-container" id="mainView"></main>
+
+    </div>
+  </div>
+
+  <!-- Compact Liquid Glass Tab Bar (<900px or .viewport-compact) -->
+  <nav class="tabbar glass-strong" id="mobileTabbar" aria-label="工作台标签栏">
+    <button type="button" class="tab-btn" data-page="editor" aria-current="page">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+      <span>排轴</span>
+    </button>
+    <button type="button" class="tab-btn" data-page="record">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+      <span>录制</span>
+    </button>
+    <button type="button" class="tab-btn" data-page="test">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+      <span>打桩</span>
+    </button>
+    <button type="button" class="tab-btn" data-page="results">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="12" y="6" width="3" height="11" rx="1"/><rect x="17" y="13" width="3" height="4" rx="1"/></svg>
+      <span>统计</span>
+    </button>
+    <button type="button" class="tab-btn" data-page="keys">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+      <span>键位</span>
+    </button>
+  </nav>
+</div>
+
+<!-- In-Game Floating HUD Preview -->
+<div class="hud-preview-pill top-right" id="hudPreview" style="display:none" role="status" aria-label="游戏内置顶悬浮窗预览">
+  <span class="lcd-dot" id="hudDot" style="background:var(--green)"></span>
+  <div>
+    <strong id="hudTitle" style="font-size:12px">待命空闲</strong>
+    <small id="hudDetail" class="tabular">录制 F8 · 打桩 F10</small>
+  </div>
+  <kbd id="hudKbd" class="mono">F8 / F10</kbd>
+</div>
+
+<!-- Dynamic Popover / Sheet / Toast Containers -->
+<div id="popoverHost"></div>
+<div id="sheetHost"></div>
+<div id="toastHost"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ==================== Authentic Domain Data (from templates/presets.json & src) ==================== */
+  const COMMON_ACTIONS = {
+    special: '特殊技', skill: '武学技', charge: '重击蓄力', charge_light: '轻击蓄力',
+    light: '轻击', heavy: '重击', follow: '派生技', alt_follow: '轻击派生', heavy_follow: '重击派生',
+    switch: '切换武器', switch_scroll: '滚轮切武', move_forward: '向前移动', move_left: '向左移动',
+    move_back: '向后移动', move_right: '向右移动', dodge: '闪避', jump: '跳跃', crouch: '下蹲',
+    stroll: '慢走', parry: '卸势', guard: '防御', lock_target: '锁定目标', bow: '弓箭',
+    art1: '奇术 1', art2: '奇术 2', art3: '奇术 3', art4: '奇术 4'
+  };
+
+  const KEY_LABELS = {
+    M1: 'LMB', M2: 'RMB', M3: 'MMB', M4: 'M4', M5: 'M5',
+    WheelUp: '滚轮↑', WheelDown: '滚轮↓',
+    K9: 'Tab', K32: 'Space', K49: '1', K50: '2', K51: '3', K52: '4',
+    K65: 'A', K67: 'C', K68: 'D', K69: 'E', K81: 'Q', K82: 'R', K83: 'S', K87: 'W', K90: 'Z',
+    K160: 'LShift', K162: 'LCtrl', K192: '~'
+  };
+
+  const DEFAULT_BINDINGS = {
+    light: ['M1'], heavy: ['K82'], charge: ['K82'], charge_light: ['M1'],
+    skill: ['K81'], special: ['K192'], follow: ['K81'], alt_follow: ['M1'], heavy_follow: ['K82'],
+    switch: ['K9'], switch_scroll: ['WheelDown'], bow: ['WheelUp'], parry: ['K69'],
+    guard: ['M2'], lock_target: ['M3'], move_forward: ['K87'], move_back: ['K83'],
+    move_left: ['K65'], move_right: ['K68'], dodge: ['K160'], jump: ['K32'],
+    crouch: ['K67'], stroll: ['K90'], art1: ['K49'], art2: ['K50'], art3: ['K51'], art4: ['K52']
+  };
+
+  const DIRECTION_CELLS = [
+    { id: 'wa', arrow: '↖', label: '前左', keys: 'W+A', actions: ['move_forward', 'move_left'] },
+    { id: 'w',  arrow: '↑', label: '前',   keys: 'W',   actions: ['move_forward'] },
+    { id: 'wd', arrow: '↗', label: '前右', keys: 'W+D', actions: ['move_forward', 'move_right'] },
+    { id: 'a',  arrow: '←', label: '左',   keys: 'A',   actions: ['move_left'] },
+    { id: 'none', arrow: '•', label: '清除', keys: '无', actions: [] },
+    { id: 'd',  arrow: '→', label: '右',   keys: 'D',   actions: ['move_right'] },
+    { id: 'sa', arrow: '↙', label: '后左', keys: 'S+A', actions: ['move_back', 'move_left'] },
+    { id: 's',  arrow: '↓', label: '后',   keys: 'S',   actions: ['move_back'] },
+    { id: 'sd', arrow: '↘', label: '后右', keys: 'S+D', actions: ['move_back', 'move_right'] },
+  ];
+
+  const RAPID_PRESETS = [
+    { id: 'safe', name: '稳健', interval_us: 65000, hold_us: 25000 },
+    { id: 'std',  name: '标准', interval_us: 45000, hold_us: 20000 },
+    { id: 'fast', name: '极速', interval_us: 25000, hold_us: 12000 },
+  ];
+
+  const INITIAL_PROJECTS = [
+    {
+      id: 'jun-example', name: '裂石·钧 · 示例轴', saved: true, template_version: '2026.09-r2', game_version: '1.7.2',
+      build: {
+        id: 'jun', name: '裂石·钧', weapons: ['斩雪刀法', '十方破阵'],
+        labels: [
+          { skill: '白刃杀将', special: '飞鸿踏雪', follow: '白刃杀将·斩', alt_follow: '泉下冻', charge_light: '冢上霜', heavy_follow: '拨雪寻春' },
+          { skill: '燃此魂', special: '唤千军', charge: '焚此心', follow: '荡八荒·极' }
+        ]
+      },
+      keymap: { name: '惯用键鼠', bindings: structuredClone(DEFAULT_BINDINGS), extra: ['K161', 'K162'] },
+      rotation: {
+        starting_weapon: 0, calibration: '已实机标定', source: '官网流派推荐 · 实机微调',
+        nodes: [
+          { id: 'start', kind: 'start', label: '开始', start_us: 0, duration_us: 0 },
+          { id: 'fly', kind: 'action', label: '飞鸿踏雪', start_us: 240000, duration_us: 60000, action: 'special', weapon: 0, direction: ['move_forward', 'move_left'], dir_lead_us: 20000 },
+          { id: 'slash', kind: 'action', label: '白刃杀将', start_us: 750000, duration_us: 65000, action: 'skill', weapon: 0 },
+          { id: 'breath', kind: 'wait', label: '调整节奏', start_us: 950000, duration_us: 350000 },
+          { id: 'swap', kind: 'action', label: '切至十方破阵', start_us: 1390000, duration_us: 55000, action: 'switch', weapon: 0 },
+          { id: 'charge', kind: 'action', label: '焚此心', start_us: 1700000, duration_us: 950000, action: 'charge', weapon: 1, animation_us: 1200000 },
+          { id: 'repeat', kind: 'loop', label: '轻击片段', start_us: 2920000, duration_us: 720000, count: 3, gap_us: 240000, rapid_tap: { interval_us: 45000, hold_us: 20000 } },
+          { id: 'end', kind: 'end', label: '结束', start_us: 4000000, duration_us: 0 }
+        ]
+      }
+    },
+    {
+      id: 'hong-example', name: '鸣金·虹 · 示例轴', saved: true, template_version: '2026.09-r2', game_version: '1.7.2',
+      build: {
+        id: 'hong', name: '鸣金·虹', weapons: ['无名剑法', '无名枪法'],
+        labels: [ { special: '退亦有方', charge: '无以为家' }, { special: '万军破' } ]
+      },
+      keymap: { name: '惯用键鼠', bindings: structuredClone(DEFAULT_BINDINGS), extra: ['K161'] },
+      rotation: {
+        starting_weapon: 0, calibration: '待实机标定', source: '官网资料示例',
+        nodes: [
+          { id: 'start', kind: 'start', label: '开始', start_us: 0, duration_us: 0 },
+          { id: 'first', kind: 'action', label: '退亦有方', start_us: 300000, duration_us: 60000, action: 'special', weapon: 0, direction: ['move_back'], dir_lead_us: 20000 },
+          { id: 'wait', kind: 'wait', label: '等待收剑', start_us: 500000, duration_us: 500000 },
+          { id: 'swap', kind: 'action', label: '切换武器', start_us: 1100000, duration_us: 60000, action: 'switch', weapon: 0 },
+          { id: 'second', kind: 'action', label: '万军破', start_us: 1400000, duration_us: 65000, action: 'special', weapon: 1 },
+          { id: 'end', kind: 'end', label: '结束', start_us: 2200000, duration_us: 0 }
+        ]
+      }
+    },
+    {
+      id: 'ying-example', name: '鸣金·影 · 示例轴', saved: true, template_version: '2026.09-r2', game_version: '1.7.2',
+      build: {
+        id: 'ying', name: '鸣金·影', weapons: ['积矩九剑', '九曲惊神枪'],
+        labels: [ { special: '次三衡径数', follow: '纵横剑' }, {} ]
+      },
+      keymap: { name: '惯用键鼠', bindings: structuredClone(DEFAULT_BINDINGS), extra: [] },
+      rotation: {
+        starting_weapon: 0, calibration: '待实机标定', source: '官网资料示例',
+        nodes: [
+          { id: 'start', kind: 'start', label: '开始', start_us: 0, duration_us: 0 },
+          { id: 'first', kind: 'action', label: '次三衡径数', start_us: 300000, duration_us: 60000, action: 'special', weapon: 0 },
+          { id: 'follow', kind: 'action', label: '纵横剑', start_us: 520000, duration_us: 140000, action: 'follow', weapon: 0, rapid_tap: { interval_us: 45000, hold_us: 20000 } },
+          { id: 'swap', kind: 'action', label: '切至九曲惊神枪', start_us: 900000, duration_us: 60000, action: 'switch', weapon: 0 },
+          { id: 'second', kind: 'action', label: '武学技', start_us: 1200000, duration_us: 65000, action: 'skill', weapon: 1 },
+          { id: 'end', kind: 'end', label: '结束', start_us: 1850000, duration_us: 0 }
+        ]
+      }
+    },
+    {
+      id: 'feng-example', name: '破竹·风 · 示例轴', saved: true, template_version: '2026.09-r2', game_version: '1.7.2',
+      build: {
+        id: 'feng', name: '破竹·风', weapons: ['泥犁三垢', '粟子游尘'],
+        labels: [ { skill: '痴障', special: '贪祸' }, { skill: '牵绳引刃' } ]
+      },
+      keymap: { name: '动作模式', bindings: structuredClone(DEFAULT_BINDINGS), extra: [] },
+      rotation: {
+        starting_weapon: 0, calibration: '待实机标定', source: '官网资料示例',
+        nodes: [
+          { id: 'start', kind: 'start', label: '开始', start_us: 0, duration_us: 0 },
+          { id: 'first', kind: 'action', label: '贪祸', start_us: 300000, duration_us: 60000, action: 'special', weapon: 0 },
+          { id: 'wait', kind: 'wait', label: '等待回气', start_us: 500000, duration_us: 450000 },
+          { id: 'swap', kind: 'action', label: '切换武器', start_us: 1050000, duration_us: 60000, action: 'switch', weapon: 0 },
+          { id: 'second', kind: 'action', label: '牵绳引刃', start_us: 1350000, duration_us: 65000, action: 'skill', weapon: 1 },
+          { id: 'end', kind: 'end', label: '结束', start_us: 2100000, duration_us: 0 }
+        ]
+      }
+    }
+  ];
+
+  const INITIAL_RECORDINGS = [
+    {
+      id: 'rec-1', name: '裂石·钧 实机手打 #04', build: '裂石·钧', created_at: '2026-12-12 21:14',
+      duration_us: 4320000, count: 48, reason: 'F9 手动停止', weapon: '斩雪刀法', truncated: [],
+      ops: [
+        { id: 'op1', enabled: true, start_us: 245000, duration_us: 62000, action: 'special', label: '飞鸿踏雪', direction: ['move_forward', 'move_left'], dir_lead_us: 20000, repaired: false, selected_tap: 0, mash_burst: [] },
+        { id: 'op2', enabled: true, start_us: 760000, duration_us: 68000, action: 'skill', label: '白刃杀将', direction: [], repaired: false, selected_tap: 2,
+          mash_burst: [
+            { start_us: 690000, duration_us: 42000 },
+            { start_us: 725000, duration_us: 48000 },
+            { start_us: 760000, duration_us: 68000 }
+          ]
+        },
+        { id: 'op3', enabled: true, start_us: 1380000, duration_us: 54000, action: 'switch', label: '切换武器', direction: [], repaired: false, selected_tap: 0, mash_burst: [] },
+        { id: 'op4', enabled: true, start_us: 1690000, duration_us: 960000, action: 'charge', label: '焚此心（蓄力）', direction: [], repaired: true, selected_tap: 0, mash_burst: [] },
+        { id: 'op5', enabled: false, start_us: 2810000, duration_us: 35000, action: 'dodge', label: '闪避（误触）', direction: ['move_back'], dir_lead_us: 20000, repaired: false, selected_tap: 0, mash_burst: [] }
+      ],
+      raw: [
+        { order: 1, at_us: 225000, op: 'down', code: 'K87', weapon: '斩雪刀法', note: '方向预按' },
+        { order: 2, at_us: 226000, op: 'down', code: 'K65', weapon: '斩雪刀法', note: '斜向合成' },
+        { order: 3, at_us: 245000, op: 'down', code: 'K192', weapon: '斩雪刀法', note: '特殊技' },
+        { order: 4, at_us: 307000, op: 'up', code: 'K192', weapon: '斩雪刀法', note: '' },
+        { order: 5, at_us: 690000, op: 'down', code: 'K81', weapon: '斩雪刀法', note: '连点簇 #1' },
+        { order: 6, at_us: 725000, op: 'down', code: 'K81', weapon: '斩雪刀法', note: '连点簇 #2' },
+        { order: 7, at_us: 760000, op: 'down', code: 'K81', weapon: '斩雪刀法', note: '连点簇 #3 (保留)' },
+        { order: 8, at_us: 1380000, op: 'down', code: 'K9', weapon: '十方破阵', note: '换武 ×1' },
+        { order: 9, at_us: 1690000, op: 'down', code: 'K82', weapon: '十方破阵', note: '重击蓄力' },
+        { order: 10, at_us: 2650000, op: 'up', code: 'K82', weapon: '十方破阵', note: '补松开' }
+      ]
+    },
+    {
+      id: 'rec-2', name: '鸣金·虹 爆发收剑试录', build: '鸣金·虹', created_at: '2026-12-11 19:40',
+      duration_us: 2650000, count: 24, reason: 'F8 二次按键结束', weapon: '无名剑法', truncated: ['K82'],
+      ops: [
+        { id: 'op21', enabled: true, start_us: 310000, duration_us: 58000, action: 'special', label: '退亦有方', direction: ['move_back'], dir_lead_us: 20000, repaired: false, selected_tap: 0, mash_burst: [] },
+        { id: 'op22', enabled: true, start_us: 1080000, duration_us: 52000, action: 'switch', label: '切换武器', direction: [], repaired: false, selected_tap: 0, mash_burst: [] },
+        { id: 'op23', enabled: true, start_us: 1390000, duration_us: 66000, action: 'special', label: '万军破', direction: [], repaired: false, selected_tap: 0, mash_burst: [] }
+      ],
+      raw: [
+        { order: 1, at_us: 290000, op: 'down', code: 'K83', weapon: '无名剑法', note: '后退方向' },
+        { order: 2, at_us: 310000, op: 'down', code: 'K192', weapon: '无名剑法', note: '' },
+        { order: 3, at_us: 1080000, op: 'down', code: 'K9', weapon: '无名枪法', note: '换武 ×1' },
+        { order: 4, at_us: 1390000, op: 'down', code: 'K192', weapon: '无名枪法', note: '' }
+      ]
+    },
+    {
+      id: 'rec-3', name: '破竹·风 双刺节奏草稿', build: '破竹·风', created_at: '2026-12-10 23:02',
+      duration_us: 3180000, count: 31, reason: 'F9 手动停止', weapon: '泥犁三垢', truncated: [],
+      ops: [
+        { id: 'op31', enabled: true, start_us: 280000, duration_us: 60000, action: 'special', label: '贪祸', direction: [], repaired: false, selected_tap: 0, mash_burst: [] },
+        { id: 'op32', enabled: true, start_us: 1020000, duration_us: 55000, action: 'switch', label: '切换武器', direction: [], repaired: false, selected_tap: 0, mash_burst: [] }
+      ],
+      raw: [
+        { order: 1, at_us: 280000, op: 'down', code: 'K192', weapon: '泥犁三垢', note: '' },
+        { order: 2, at_us: 1020000, op: 'down', code: 'K9', weapon: '粟子游尘', note: '换武 ×1' }
+      ]
+    }
+  ];
+
+  const INITIAL_IMAGES = [
+    { id: 'img-1', time: '2026-12-12 22:08', source: '燕云十六声 · 第 3 轮结算', width: 1920, height: 1080, mb: '1.84', status: 'ok', damage: 1842600, dps: 46065, rawText: '总伤害 1,842,600  每秒伤害 46,065  历时 40.00s', region: { x: 24, y: 26, w: 52, h: 36 } },
+    { id: 'img-2', time: '2026-12-12 21:56', source: '燕云十六声 · B 组新词条', width: 1920, height: 1080, mb: '1.91', status: 'ok', damage: 1961400, dps: 49035, rawText: '总伤害 1,961,400  每秒伤害 49,035  历时 40.00s', region: { x: 24, y: 26, w: 52, h: 36 } },
+    { id: 'img-3', time: '2026-12-12 21:41', source: '燕云十六声 · 窗口截取', width: 2560, height: 1440, mb: '2.42', status: 'err', damage: null, dps: null, rawText: '未检测到清晰数值区域，请框选「总伤 / 秒伤」重新识别。', region: null }
+  ];
+
+  const INITIAL_RUNS = [
+    { id: 'run-1', task_id: 'task-ab-1', time: '12-12 22:02', group: 'A', round: 1, project: '裂石·钧 · 示例轴', build: '裂石·钧', gear: '断岳四件套（会心词条）', damage: 1824000, dps: 45600, p50: 42, p95: 118, max: 214, drift: 19, exclusion: '', image_id: 'img-1' },
+    { id: 'run-2', task_id: 'task-ab-1', time: '12-12 22:04', group: 'B', round: 1, project: '裂石·钧 · 示例轴', build: '裂石·钧', gear: '断岳四件套（精准+首领增伤）', damage: 1941200, dps: 48530, p50: 39, p95: 109, max: 198, drift: 16, exclusion: '', image_id: 'img-2' },
+    { id: 'run-3', task_id: 'task-ab-1', time: '12-12 22:06', group: 'A', round: 2, project: '裂石·钧 · 示例轴', build: '裂石·钧', gear: '断岳四件套（会心词条）', damage: 1842600, dps: 46065, p50: 44, p95: 124, max: 230, drift: 22, exclusion: '', image_id: 'img-1' },
+    { id: 'run-4', task_id: 'task-ab-1', time: '12-12 22:08', group: 'B', round: 2, project: '裂石·钧 · 示例轴', build: '裂石·钧', gear: '断岳四件套（精准+首领增伤）', damage: 1961400, dps: 49035, p50: 41, p95: 112, max: 205, drift: 15, exclusion: '', image_id: 'img-2' },
+    { id: 'run-5', task_id: 'task-ab-1', time: '12-12 22:10', group: 'A', round: 3, project: '裂石·钧 · 示例轴', build: '裂石·钧', gear: '断岳四件套（会心词条）', damage: 1835200, dps: 45880, p50: 40, p95: 115, max: 210, drift: 18, exclusion: '', image_id: 'img-1' },
+    { id: 'run-6', task_id: 'task-ab-1', time: '12-12 22:12', group: 'B', round: 3, project: '裂石·钧 · 示例轴', build: '裂石·钧', gear: '断岳四件套（精准+首领增伤）', damage: 1612000, dps: 40300, p50: 45, p95: 140, max: 310, drift: 42, exclusion: 'BOSS 位移空大', image_id: null }
+  ];
+
+  /* ==================== Application State ==================== */
+  const state = {
+    page: 'editor',
+    sidebarVisible: true,
+    presetsExpanded: true,
+    showLib: true,
+    showInspector: true,
+    timelineOpen: true,
+    timelineZoom: 1,
+    projects: structuredClone(INITIAL_PROJECTS),
+    projectId: 'jun-example',
+    history: { back: [], forward: [] },
+    clipboard: [],
+    selected: ['charge'],
+    selectedGaps: [],
+    insertTargetGap: null,
+    editingGap: null,
+    timingMode: 'push',
+    batchOp: 'set',
+    batchVal: '',
+    libWeapon: 0,
+    libFilter: '',
+    controls: { record: 8, stop: 9, test_start: 10, test_stop: 11 },
+    targetWindow: '燕云十六声',
+    hud: { enabled: false, anchor: 'top-right' },
+    telemetry: { state: 'idle', elapsed_us: 0, step_index: 0, count: 0, countdown: 3.0 },
+    // Recording studio
+    recordings: structuredClone(INITIAL_RECORDINGS),
+    recId: 'rec-1',
+    recStartWeapon: 0,
+    recDelay: 3,
+    recMoveMode: 'attach',
+    recMotion: false,
+    recSubTab: 'ops',
+    recRawFilter: 'all',
+    recExpandedBurst: null,
+    recTrimFrom: 0,
+    recTrimTo: 4320000,
+    recOpts: { movement_mode: 'attach', mash_window_ms: 220, mash_keep: 'last', charge_ms: 200, merge_light: false },
+    recDirty: false,
+    // Test Lab
+    testMode: 'ab',
+    testRounds: 5,
+    testInterval: 5,
+    testDelay: 3,
+    testCaptureDelay: 1.2,
+    testDuration: 4.0,
+    testReady: true,
+    testTaskName: '断岳套精准 vs 会心对比',
+    gearA: { name: '断岳四件套（会心词条）', stats: '会心率 58.2% · 会意 19.4% · 外功攻击 1,840', arts: '易水歌（五重）· 四时无常 · 剑气纵横 · 极乐泣血' },
+    gearB: { name: '断岳四件套（精准+首领增伤）', stats: '精准 99.4% · 首领增伤 +14.5% · 外功攻击 1,810', arts: '易水歌（五重）· 四时无常 · 剑气纵横 · 极乐泣血' },
+    // Results & OCR
+    resultsTab: 'stats',
+    images: structuredClone(INITIAL_IMAGES),
+    imageId: 'img-1',
+    ocrSelecting: false,
+    runs: structuredClone(INITIAL_RUNS),
+    runTaskFilter: '',
+    // Keymap
+    keymapPreset: '惯用键鼠',
+    customActionId: '',
+  };
+
+  /* ==================== Utilities ==================== */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const sec = us => (us / 1e6).toFixed(3);
+  const fmtNum = n => n == null ? '—' : Number(n).toLocaleString('zh-CN');
+  const getProject = () => state.projects.find(p => p.id === state.projectId) || state.projects[0];
+  const chordStr = codes => (codes || []).map(c => KEY_LABELS[c] || c.replace(/^K/, '')).join(' + ');
+  const endAt = n => (n.start_us || 0) + (n.duration_us || 0);
+  const dirInfo = dirs => {
+    if (!dirs || !dirs.length) return null;
+    const key = [...dirs].sort().join('+');
+    return DIRECTION_CELLS.find(c => [...c.actions].sort().join('+') === key) || { arrow: '↗', keys: dirs.map(d => d.replace('move_', '')).join('+') };
+  };
+  const rapidCount = (durUs, rt) => rt ? Math.max(1, Math.floor(Math.max(0, durUs - rt.hold_us) / rt.interval_us) + 1) : 0;
+
+  let toastTimer = null;
+  function showToast(text, isError = false) {
+    const host = $('#toastHost');
+    host.innerHTML = `<div class="toast-pill glass-strong" role="${isError ? 'alert' : 'status'}">
+      <span class="status-pill ${isError ? 'err' : 'ok'}" style="padding:2px 7px">${isError ? '注意' : '已执行'}</span>
+      <span>${esc(text)}</span>
+      <button type="button" class="btn btn--sm btn--icon" aria-label="关闭提示" id="closeToastBtn">✕</button>
+    </div>`;
+    $('#closeToastBtn').onclick = () => { host.innerHTML = ''; };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { host.innerHTML = ''; }, 3400);
+  }
+
+  function linkNodes(list) {
+    const out = list.map(n => ({ ...n }));
+    if (out.length >= 2) {
+      out[0].start_us = 0;
+      const last = out[out.length - 1];
+      const maxEnd = out.slice(0, -1).reduce((m, n) => Math.max(m, endAt(n), n.start_us + (n.animation_us || 0)), 0);
+      if (last.start_us < maxEnd) last.start_us = maxEnd;
+    }
+    return out;
+  }
+
+  function diagnose(proj) {
+    const nodes = proj.rotation.nodes;
+    const issues = [];
+    for (let i = 1; i < nodes.length - 2; i++) {
+      const a = nodes[i], b = nodes[i + 1];
+      const gap = b.start_us - endAt(a);
+      if (gap < 0) {
+        issues.push({ id: `ov-${i}`, severity: 'error', title: `第 ${i} 与 ${i + 1} 步按住重叠 ${sec(gap)} s`, detail: `「${a.label}」松开晚于「${b.label}」触发时刻。`, stepId: b.id, gapIndex: i });
+      } else if ((a.animation_us || 0) > a.duration_us && a.start_us + a.animation_us > b.start_us) {
+        issues.push({ id: `anim-${i}`, severity: 'warn', title: `「${a.label}」后摇覆盖下一步`, detail: `动画占用至 ${sec(a.start_us + a.animation_us)} s，请确认实机可取消后摇。`, stepId: a.id });
+      }
+    }
+    return issues;
+  }
+
+  function commitNodes(nextNodes, saveHist = true) {
+    const proj = getProject();
+    if (saveHist) {
+      state.history.back.push(structuredClone(proj.rotation.nodes));
+      if (state.history.back.length > 40) state.history.back.shift();
+      state.history.forward = [];
+    }
+    proj.rotation.nodes = linkNodes(nextNodes);
+    renderAll();
+  }
+
+  function rowGapAfter(nodes, i) {
+    if (i < 0 || i >= nodes.length - 1) return 0;
+    return nodes[i + 1].start_us - endAt(nodes[i]);
+  }
+
+  function shiftFrom(nodes, startIdx, deltaUs) {
+    return nodes.map((n, idx) => idx >= startIdx ? { ...n, start_us: Math.max(0, n.start_us + deltaUs) } : n);
+  }
+
+  function reorderNode(nodes, fromIdx, toIdx) {
+    if (fromIdx === toIdx || fromIdx < 1 || toIdx < 1 || fromIdx >= nodes.length - 1 || toIdx >= nodes.length - 1) return nodes;
+    const editable = nodes.slice(1, -1);
+    const gaps = [];
+    for (let i = 0; i < nodes.length - 1; i++) gaps.push(rowGapAfter(nodes, i));
+    const [moved] = editable.splice(fromIdx - 1, 1);
+    editable.splice(toIdx - 1, 0, moved);
+    const rebuilt = [{ ...nodes[0] }];
+    let cursor = Math.max(0, gaps[0] || 240000);
+    editable.forEach((step, idx) => {
+      const s = { ...step, start_us: cursor };
+      rebuilt.push(s);
+      cursor = endAt(s) + Math.max(0, gaps[idx + 1] ?? 150000);
+    });
+    rebuilt.push({ ...nodes[nodes.length - 1], start_us: Math.max(cursor, rebuilt.reduce((m, n) => Math.max(m, endAt(n)), 0)) });
+    return rebuilt;
+  }
+
+  /* ==================== Telemetry Simulation Engine ==================== */
+  let simTimer = null;
+  function setTelemetryState(mode) {
+    clearInterval(simTimer);
+    simTimer = null;
+    const proj = getProject();
+    const totalUs = proj.rotation.nodes.at(-1)?.start_us || 4000000;
+    const totalSteps = Math.max(1, proj.rotation.nodes.length - 2);
+    state.telemetry = { state: mode, elapsed_us: 0, step_index: 1, count: 0, countdown: 3.0 };
+
+    document.querySelectorAll('[data-stage-tel]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.stageTel === mode)));
+
+    if (mode === 'recording') {
+      simTimer = setInterval(() => {
+        state.telemetry.elapsed_us += 100000;
+        state.telemetry.count += Math.random() > 0.45 ? 1 : 0;
+        renderTelemetry();
+      }, 100);
+    } else if (mode === 'playing') {
+      simTimer = setInterval(() => {
+        state.telemetry.elapsed_us += 80000;
+        if (state.telemetry.elapsed_us >= totalUs) {
+          state.telemetry.elapsed_us = 0;
+        }
+        const nodes = getProject().rotation.nodes;
+        let idx = 1;
+        for (let i = 1; i < nodes.length - 1; i++) {
+          if (state.telemetry.elapsed_us >= nodes[i].start_us) idx = i;
+        }
+        state.telemetry.step_index = Math.min(totalSteps, idx);
+        state.telemetry.count = idx * 2;
+        renderTelemetry();
+        if (state.page === 'editor') updatePlayheadOnly();
+      }, 80);
+    }
+    renderTelemetry();
+    if (state.page === 'editor') renderView();
+  }
+
+  function updatePlayheadOnly() {
+    const ph = $('#tlPlayhead');
+    const totalUs = Math.max(1, getProject().rotation.nodes.at(-1)?.start_us || 1);
+    if (ph) ph.style.left = `${Math.min(100, (100 * state.telemetry.elapsed_us) / totalUs)}%`;
+  }
+
+  function renderTelemetry() {
+    const t = state.telemetry;
+    const proj = getProject();
+    const nodes = proj.rotation.nodes;
+    const totalUs = nodes.at(-1)?.start_us || 4000000;
+    const totalSteps = Math.max(1, nodes.length - 2);
+    const curNode = nodes[t.step_index] || nodes[1];
+    const lcd = $('#telemetryLcd');
+    const title = $('#lcdTitle');
+    const detail = $('#lcdDetail');
+    const meter = $('#lcdMeter');
+    const fill = $('#lcdMeterFill');
+    const stopBtn = $('#lcdStopBtn');
+    const disarmBtn = $('#lcdDisarmBtn');
+
+    lcd.className = `telemetry-lcd state-${t.state}`;
+    meter.style.display = 'none';
+    stopBtn.style.display = 'none';
+    disarmBtn.style.display = 'none';
+
+    let hudT = '待命空闲', hudD = `录制 F${state.controls.record} · 打桩 F${state.controls.test_start}`, hudK = `F${state.controls.record}/F${state.controls.test_start}`, hudC = 'var(--green)';
+
+    if (t.state === 'idle') {
+      title.textContent = '工作台空闲就绪';
+      detail.textContent = state.targetWindow ? `目标：${state.targetWindow} · 录制 F${state.controls.record} / 打桩 F${state.controls.test_start}` : '请选择目标游戏窗口';
+    } else if (t.state === 'armed_record') {
+      const wName = proj.build.weapons[state.recStartWeapon] || proj.build.weapons[0];
+      title.textContent = `F${state.controls.record} 录制待命`;
+      detail.textContent = `${wName} 起手 · 切到「${state.targetWindow || '游戏'}」按 F${state.controls.record}`;
+      disarmBtn.style.display = 'inline-flex';
+      hudT = `F${state.controls.record} 录制待命`; hudD = `${wName} 起手`; hudK = `F${state.controls.record}`; hudC = 'var(--green)';
+    } else if (t.state === 'recording') {
+      title.textContent = '正在手打录制';
+      detail.textContent = `${sec(t.elapsed_us)} s · 已采集 ${t.count} 事件 · F${state.controls.stop} 停止`;
+      stopBtn.style.display = 'inline-flex';
+      hudT = '正在录制'; hudD = `${sec(t.elapsed_us)} s · ${t.count} 事件`; hudK = `F${state.controls.stop} 停止`; hudC = 'var(--red)';
+    } else if (t.state === 'playing') {
+      const pct = Math.min(100, (100 * t.elapsed_us) / Math.max(1, totalUs));
+      title.textContent = `正在打桩 · ${curNode ? curNode.label : '回放'}`;
+      detail.textContent = `${t.step_index}/${totalSteps} 步 · ${sec(t.elapsed_us)} / ${sec(totalUs)} s`;
+      meter.style.display = 'block';
+      fill.style.width = `${pct}%`;
+      stopBtn.style.display = 'inline-flex';
+      hudT = `打桩 · ${curNode ? curNode.label : ''}`; hudD = `步骤 ${t.step_index}/${totalSteps} · ${sec(t.elapsed_us)} s`; hudK = `F${state.controls.test_stop} 中断`; hudC = 'var(--accent)';
+    }
+
+    const hudEl = $('#hudPreview');
+    hudEl.className = `hud-preview-pill ${state.hud.anchor}`;
+    hudEl.style.display = state.hud.enabled ? 'inline-flex' : 'none';
+    $('#hudDot').style.background = hudC;
+    $('#hudTitle').textContent = hudT;
+    $('#hudDetail').textContent = hudD;
+    $('#hudKbd').textContent = hudK;
+    $('#toolbarHudBtn').setAttribute('aria-pressed', String(state.hud.enabled));
+    $('#stageHudBtn').setAttribute('aria-pressed', String(state.hud.enabled));
+  }
+
+  /* ==================== Sidebar & Toolbar Rendering ==================== */
+  function renderChrome() {
+    const proj = getProject();
+    $('#navStepBadge').textContent = Math.max(0, proj.rotation.nodes.length - 2);
+    $('#navRecBadge').textContent = state.recordings.length;
+    $('#navRunBadge').textContent = state.runs.length;
+
+    document.querySelectorAll('#sidebarNav .sidebar-item, #mobileTabbar .tab-btn').forEach(btn => {
+      if (btn.dataset.page === state.page) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+
+    const presetsEl = $('#sidebarPresets');
+    presetsEl.style.display = state.presetsExpanded ? 'flex' : 'none';
+    $('#presetDisclosureChevron').textContent = state.presetsExpanded ? '▾' : '▸';
+    presetsEl.innerHTML = state.projects.map(p => `
+      <button type="button" class="preset-item ${p.id === proj.id ? 'active' : ''}" data-pick-project="${esc(p.id)}">
+        <div class="preset-item-top">
+          <span>${esc(p.build.name)}</span>
+          <span class="num" style="font-size:11px;color:var(--label-2)">${Math.max(0, p.rotation.nodes.length - 2)}步</span>
+        </div>
+        <small>${esc(p.build.weapons.join(' / '))}</small>
+      </button>
+    `).join('');
+
+    presetsEl.querySelectorAll('[data-pick-project]').forEach(btn => {
+      btn.onclick = () => {
+        state.projectId = btn.dataset.pickProject;
+        const next = getProject();
+        state.selected = next.rotation.nodes[1] ? [next.rotation.nodes[1].id] : [];
+        state.selectedGaps = [];
+        state.libWeapon = next.rotation.starting_weapon || 0;
+        renderAll();
+        showToast(`已切换方案「${next.name}」`);
+      };
+    });
+
+    $('#toolbarProjectName').textContent = proj.name;
+    $('#toolbarProjectSub').textContent = `${proj.build.weapons[proj.rotation.starting_weapon] || proj.build.weapons[0]} 起手 · ${proj.saved ? '已自动保存' : '未保存草稿'}`;
+
+    const trailing = $('#toolbarTrailing');
+    if (state.page === 'editor') {
+      trailing.innerHTML = `
+        <button type="button" class="btn ${state.showLib ? 'btn--tinted' : ''}" id="tbLibBtn">招式库</button>
+        <button type="button" class="btn ${state.showInspector ? 'btn--tinted' : ''}" id="tbInspBtn">检查器</button>
+        <button type="button" class="btn btn--prominent" id="tbPrimaryBtn">保存方案</button>
+      `;
+      $('#tbLibBtn').onclick = () => { state.showLib = !state.showLib; renderChrome(); renderView(); };
+      $('#tbInspBtn').onclick = () => { state.showInspector = !state.showInspector; renderChrome(); renderView(); };
+      $('#tbPrimaryBtn').onclick = () => { proj.saved = true; renderChrome(); showToast(`方案「${proj.name}」已保存到本地 SQLite`); };
+    } else if (state.page === 'record') {
+      const recRunning = state.telemetry.state === 'recording';
+      trailing.innerHTML = `
+        <button type="button" class="btn ${recRunning ? 'btn--destructive' : 'btn--prominent'}" id="tbPrimaryBtn">${recRunning ? '停止录制' : '倒计时录制'}</button>
+      `;
+      $('#tbPrimaryBtn').onclick = () => setTelemetryState(recRunning ? 'idle' : 'recording');
+    } else if (state.page === 'test') {
+      const playing = state.telemetry.state === 'playing';
+      trailing.innerHTML = `
+        <button type="button" class="btn ${playing ? 'btn--destructive' : 'btn--prominent'}" id="tbPrimaryBtn">${playing ? '停止打桩' : '执行一轮'}</button>
+      `;
+      $('#tbPrimaryBtn').onclick = () => setTelemetryState(playing ? 'idle' : 'playing');
+    } else if (state.page === 'results') {
+      trailing.innerHTML = `
+        <button type="button" class="btn btn--prominent" id="tbPrimaryBtn">截取窗口</button>
+      `;
+      $('#tbPrimaryBtn').onclick = () => {
+        const newId = `img-${Date.now()}`;
+        state.images.unshift({ id: newId, time: '刚刚', source: `${state.targetWindow || '游戏窗口'} · 自动结算`, width: 1920, height: 1080, mb: '1.88', status: 'ok', damage: 1984200, dps: 49605, rawText: '总伤害 1,984,200  每秒伤害 49,605  历时 40.00s', region: { x: 24, y: 26, w: 52, h: 36 } });
+        state.imageId = newId;
+        state.resultsTab = 'shots';
+        renderView();
+        showToast('已完成窗口截图并完成 OCR 读数');
+      };
+    } else {
+      trailing.innerHTML = `
+        <button type="button" class="btn btn--prominent" id="tbPrimaryBtn">导出配置</button>
+      `;
+      $('#tbPrimaryBtn').onclick = () => showToast(`已导出「${proj.build.name}」键位与流派 JSON`);
+    }
+  }
+
+  /* ==================== View 1: Rotation Editor ==================== */
+  function renderEditorView(host) {
+    const proj = getProject();
+    const nodes = proj.rotation.nodes;
+    const editable = nodes.slice(1, -1);
+    const totalUs = Math.max(1, nodes.at(-1)?.start_us || 1);
+    const issues = diagnose(proj);
+    const errCount = issues.filter(i => i.severity === 'error').length;
+    const warnCount = issues.filter(i => i.severity === 'warn').length;
+
+    // Timeline lane packing
+    const laneEnds = [];
+    const placed = editable.map(n => {
+      const spanEnd = Math.max(endAt(n), n.start_us + (n.animation_us || 0), n.start_us + 50000);
+      let lane = laneEnds.findIndex(e => e <= n.start_us);
+      if (lane === -1) { lane = laneEnds.length; laneEnds.push(spanEnd); }
+      else laneEnds[lane] = spanEnd;
+      return { node: n, lane };
+    });
+    const lanes = Math.max(2, laneEnds.length);
+    const tickCount = state.timelineZoom === 1 ? 6 : state.timelineZoom === 2 ? 12 : 24;
+    const ticks = Array.from({ length: tickCount + 1 }, (_, i) => sec((totalUs * i) / tickCount));
+
+    const panesClass = `editor-panes ${state.showLib ? '' : 'hide-lib'} ${state.showInspector ? '' : 'hide-insp'}`;
+    const showBatch = state.selected.length > 1 || state.selectedGaps.length > 0;
+
+    host.innerHTML = `
+      <div class="editor-layout">
+        <!-- Top Collapsible Timeline Overview -->
+        <section class="timeline-strip" aria-label="时间概览">
+          <div class="timeline-bar-head">
+            <span class="timeline-bar-title">时间概览</span>
+            <div class="segmented" role="group" aria-label="时间轴缩放">
+              ${[1, 2, 4].map(z => `<button type="button" data-tl-zoom="${z}" aria-pressed="${state.timelineZoom === z}">${z}×</button>`).join('')}
+            </div>
+            <button type="button" class="btn btn--sm" id="tlToggleBtn">${state.timelineOpen ? '收起' : '展开'}</button>
+            <span class="stage-spacer"></span>
+            <span class="num" style="font-size:12px;color:var(--label-2)">总时长 <strong style="color:var(--label)">${sec(totalUs)}</strong> s</span>
+          </div>
+          ${state.timelineOpen ? `
+            <div class="timeline-track-wrap">
+              <div class="timeline-inner" style="width:${state.timelineZoom * 100}%">
+                <div class="timeline-ruler">${ticks.map(t => `<span>${t}s</span>`).join('')}</div>
+                <div class="timeline-lanes">
+                  ${Array.from({ length: lanes }, (_, lIdx) => `
+                    <div class="timeline-lane">
+                      ${placed.filter(p => p.lane === lIdx).map(({ node }) => {
+                        const left = (100 * node.start_us) / totalUs;
+                        const w = Math.max(1.5, (100 * Math.max(30000, node.duration_us)) / totalUs);
+                        const animW = (node.animation_us || 0) > node.duration_us ? (100 * (node.animation_us - node.duration_us)) / totalUs : 0;
+                        const kindCls = node.kind === 'wait' ? 'kind-wait' : node.kind === 'loop' ? 'kind-loop' : (node.action || '').startsWith('move_') ? 'kind-move' : '';
+                        const selCls = state.selected.includes(node.id) ? 'selected' : '';
+                        return `
+                          <button type="button" class="tl-block ${kindCls} ${selCls}" data-tl-pick="${esc(node.id)}"
+                            style="left:${left}%;width:${w}%" title="${esc(node.label)} @ ${sec(node.start_us)}s">
+                            ${esc(node.label)}
+                          </button>
+                          ${animW > 0 ? `<div class="tl-anim-tail" style="left:${left + w}%;width:${animW}%"></div>` : ''}
+                        `;
+                      }).join('')}
+                    </div>
+                  `).join('')}
+                  ${state.telemetry.state === 'playing' ? `<div class="tl-playhead" id="tlPlayhead" style="left:${Math.min(100, (100 * state.telemetry.elapsed_us) / totalUs)}%"></div>` : ''}
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </section>
+
+        <!-- 3-Pane Split Workspace -->
+        <div class="${panesClass}">
+          <!-- Left Skill & Fragment Library -->
+          <aside class="lib-pane" aria-label="技能与片段库">
+            <div class="pane-head">
+              <h2>技能与片段</h2>
+              <span class="status-pill neutral">${esc(proj.build.name)}</span>
+            </div>
+            <div class="lib-body">
+              ${state.insertTargetGap !== null ? `
+                <div class="status-pill info" style="justify-content:space-between;width:100%">
+                  <span>将插入至第 ${state.insertTargetGap} 与 ${state.insertTargetGap + 1} 步之间</span>
+                  <button type="button" class="btn btn--sm btn--icon" id="clearInsertGapBtn" aria-label="取消指定插入位置">✕</button>
+                </div>
+              ` : ''}
+              <div class="segmented" style="display:flex;width:100%" role="group" aria-label="选择武器招式组">
+                ${proj.build.weapons.map((w, idx) => `<button type="button" style="flex:1" data-lib-w="${idx}" aria-pressed="${state.libWeapon === idx}">${esc(w)}</button>`).join('')}
+              </div>
+              <input class="field" type="search" id="libSearchInput" placeholder="筛选技能或键位" aria-label="筛选技能" value="${esc(state.libFilter)}">
+              <div id="libSkillList"></div>
+              <div>
+                <div class="skill-group-label">结构片段</div>
+                <div class="frag-grid">
+                  <button type="button" class="frag-btn" data-add-frag="wait"><span>⏱</span>等待</button>
+                  <button type="button" class="frag-btn" data-add-frag="combo"><span>⌘</span>组合输入</button>
+                  <button type="button" class="frag-btn" data-add-frag="loop"><span>↻</span>有限循环</button>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Center Sequence Spine -->
+          <section class="seq-pane" aria-label="序列排轴表">
+            <div class="seq-subbar">
+              <strong style="font-size:13px">序列排轴表</strong>
+              <span class="num" style="color:var(--label-2);font-size:12px">${editable.length} 步 · ${sec(totalUs)} s</span>
+              <button type="button" id="healthDiagBtn" class="status-pill ${errCount ? 'err' : warnCount ? 'warn' : 'ok'}" style="border:0;cursor:pointer" title="查看实时健康诊断">
+                ${errCount ? `✕ ${errCount} 冲突` : warnCount ? `▲ ${warnCount} 项提示` : '✓ 轴健康'}
+              </button>
+              <span class="stage-spacer"></span>
+              <button type="button" class="btn btn--sm" id="selAllRowsBtn">全选操作</button>
+              <button type="button" class="btn btn--sm" id="selAllGapsBtn">全选间隔</button>
+              ${(state.selected.length || state.selectedGaps.length) ? `<button type="button" class="btn btn--sm" id="clearSelBtn">清空</button>` : ''}
+              <button type="button" class="btn btn--sm btn--icon" id="undoBtn" aria-label="撤销" title="撤销" ${state.history.back.length ? '' : 'disabled'}>↶</button>
+              <button type="button" class="btn btn--sm btn--icon" id="redoBtn" aria-label="重做" title="重做" ${state.history.forward.length ? '' : 'disabled'}>↷</button>
+              <button type="button" class="btn btn--sm btn--icon" id="delSelBtn" aria-label="删除所选行" title="删除所选" ${state.selected.length ? '' : 'disabled'}>🗑</button>
+            </div>
+
+            <div class="seq-scroll" id="seqScroll">
+              ${showBatch ? `
+                <div class="batch-pill glass-strong" role="region" aria-label="多选批量修改栏">
+                  <strong style="font-size:12px">${state.selectedGaps.length ? `已选 ${state.selectedGaps.length} 处间隔` : `已选 ${state.selected.length} 个操作`}</strong>
+                  <div class="segmented" role="group" aria-label="时间联动方式">
+                    <button type="button" data-batch-mode="push" aria-pressed="${state.timingMode === 'push'}">推动后续</button>
+                    <button type="button" data-batch-mode="lock" aria-pressed="${state.timingMode === 'lock'}">锁定后续</button>
+                  </div>
+                  <div class="segmented" role="group" aria-label="批量算术方式">
+                    <button type="button" data-batch-op="set" aria-pressed="${state.batchOp === 'set'}">设为 (=)</button>
+                    <button type="button" data-batch-op="delta" aria-pressed="${state.batchOp === 'delta'}">增减 (±)</button>
+                  </div>
+                  <div class="num-box">
+                    <input type="number" step="0.001" id="batchValInput" aria-label="批量修改秒数" placeholder="0.050" value="${esc(state.batchVal)}">
+                    <span>s</span>
+                  </div>
+                  <button type="button" class="btn btn--sm btn--prominent" id="applyBatchBtn">应用</button>
+                </div>
+              ` : ''}
+
+              <div class="seq-anchor">
+                <span class="anchor-dot" aria-hidden="true">▶</span>
+                <strong>起手 · ${esc(proj.build.weapons[proj.rotation.starting_weapon] || proj.build.weapons[0])}</strong>
+                <span class="stage-spacer"></span>
+                <code class="num">0.000 s</code>
+              </div>
+
+              <div id="seqSpineList"></div>
+
+              <div class="seq-anchor" style="margin-top:2px">
+                <span class="anchor-dot end" aria-hidden="true">◎</span>
+                <strong>轴结束</strong>
+                <span class="stage-spacer"></span>
+                <code class="num">${sec(totalUs)} s</code>
+              </div>
+            </div>
+          </section>
+
+          <!-- Right Inspector -->
+          <aside class="insp-pane" aria-label="参数检查器">
+            <div id="inspectorBody" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
+          </aside>
+        </div>
+      </div>
+    `;
+
+    renderSkillLibrary();
+    renderSequenceSpine();
+    renderInspector();
+
+    // Wire Timeline & Subbar
+    host.querySelectorAll('[data-tl-zoom]').forEach(b => b.onclick = () => { state.timelineZoom = Number(b.dataset.tlZoom); renderEditorView(host); });
+    $('#tlToggleBtn').onclick = () => { state.timelineOpen = !state.timelineOpen; renderEditorView(host); };
+    host.querySelectorAll('[data-tl-pick]').forEach(b => b.onclick = () => { state.selected = [b.dataset.tlPick]; state.selectedGaps = []; renderEditorView(host); });
+    if ($('#clearInsertGapBtn')) $('#clearInsertGapBtn').onclick = () => { state.insertTargetGap = null; renderEditorView(host); };
+    host.querySelectorAll('[data-lib-w]').forEach(b => b.onclick = () => { state.libWeapon = Number(b.dataset.libW); renderSkillLibrary(); host.querySelectorAll('[data-lib-w]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+    $('#libSearchInput').oninput = e => { state.libFilter = e.target.value; renderSkillLibrary(); };
+    host.querySelectorAll('[data-add-frag]').forEach(b => b.onclick = () => addFragment(b.dataset.addFrag));
+
+    $('#healthDiagBtn').onclick = () => { state.selected = []; state.selectedGaps = []; renderEditorView(host); };
+    $('#selAllRowsBtn').onclick = () => { state.selected = editable.map(n => n.id); state.selectedGaps = []; renderEditorView(host); };
+    $('#selAllGapsBtn').onclick = () => { state.selected = []; state.selectedGaps = Array.from({ length: Math.max(0, nodes.length - 1) }, (_, i) => i); renderEditorView(host); };
+    if ($('#clearSelBtn')) $('#clearSelBtn').onclick = () => { state.selected = []; state.selectedGaps = []; renderEditorView(host); };
+    $('#undoBtn').onclick = () => {
+      const prev = state.history.back.pop();
+      if (!prev) return;
+      state.history.forward.unshift(structuredClone(proj.rotation.nodes));
+      commitNodes(prev, false);
+    };
+    $('#redoBtn').onclick = () => {
+      const next = state.history.forward.shift();
+      if (!next) return;
+      state.history.back.push(structuredClone(proj.rotation.nodes));
+      commitNodes(next, false);
+    };
+    $('#delSelBtn').onclick = () => {
+      if (!state.selected.length) return;
+      const kept = nodes.filter(n => !state.selected.includes(n.id));
+      state.selected = [];
+      commitNodes(kept);
+      showToast('已删除所选步骤');
+    };
+
+    if (showBatch) {
+      host.querySelectorAll('[data-batch-mode]').forEach(b => b.onclick = () => { state.timingMode = b.dataset.batchMode; renderEditorView(host); });
+      host.querySelectorAll('[data-batch-op]').forEach(b => b.onclick = () => { state.batchOp = b.dataset.batchOp; renderEditorView(host); });
+      $('#batchValInput').oninput = e => { state.batchVal = e.target.value; };
+      $('#applyBatchBtn').onclick = () => applyBatchEdit();
+    }
+  }
+
+  function renderSkillLibrary() {
+    const proj = getProject();
+    const labels = proj.build.labels[state.libWeapon] || {};
+    const q = state.libFilter.trim().toLowerCase();
+    const keys = ['special', 'skill', 'charge', 'charge_light', 'light', 'heavy', 'follow', 'alt_follow', 'heavy_follow', 'switch', 'dodge', 'parry', 'art1', 'art2', 'art3', 'art4']
+      .filter(k => k in proj.keymap.bindings)
+      .filter(k => `${labels[k] || ''} ${COMMON_ACTIONS[k] || k} ${chordStr(proj.keymap.bindings[k])}`.toLowerCase().includes(q));
+
+    const coreSet = new Set(['special', 'skill', 'charge', 'charge_light', 'light', 'heavy', 'follow', 'alt_follow', 'heavy_follow']);
+    const moveSet = new Set(['switch', 'dodge', 'parry']);
+    const groups = q
+      ? [{ title: '匹配结果', items: keys }]
+      : [
+          { title: '核心攻击与武学', items: keys.filter(k => coreSet.has(k)) },
+          { title: '切武与身法', items: keys.filter(k => moveSet.has(k)) },
+          { title: '奇术与通用', items: keys.filter(k => !coreSet.has(k) && !moveSet.has(k)) }
+        ].filter(g => g.items.length);
+
+    const listEl = $('#libSkillList');
+    if (!listEl) return;
+    listEl.innerHTML = groups.length ? groups.map(g => `
+      <div>
+        <div class="skill-group-label">${esc(g.title)}</div>
+        ${g.items.map(k => {
+          const title = labels[k] || COMMON_ACTIONS[k] || k;
+          const sub = labels[k] ? (COMMON_ACTIONS[k] || k) : '';
+          const isMove = k === 'switch' || k.startsWith('move_');
+          return `
+            <button type="button" class="skill-btn" data-insert-skill="${esc(k)}">
+              <span class="skill-ico ${isMove ? 'move' : ''}" aria-hidden="true">${isMove ? '⇄' : '⚡'}</span>
+              <span class="skill-meta">
+                <b>${esc(title)}</b>
+                ${sub ? `<small>${esc(sub)}</small>` : ''}
+              </span>
+              <span class="keycap">${esc(chordStr(proj.keymap.bindings[k]))}</span>
+              <span style="color:var(--accent-text);font-weight:700">+</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `).join('') : `<p style="color:var(--label-2);text-align:center;padding:12px">没有匹配的技能</p>`;
+
+    listEl.querySelectorAll('[data-insert-skill]').forEach(btn => {
+      btn.onclick = () => {
+        const k = btn.dataset.insertSkill;
+        const title = labels[k] || COMMON_ACTIONS[k] || k;
+        const dur = k.startsWith('charge') ? 500000 : 60000;
+        insertStepIntoSequence({ id: `step-${Date.now().toString(36)}`, kind: 'action', label: title, action: k, weapon: state.libWeapon, duration_us: dur });
+      };
+    });
+  }
+
+  function insertStepIntoSequence(newStep) {
+    const proj = getProject();
+    const nodes = proj.rotation.nodes;
+    let insertIdx = nodes.length - 1;
+    if (state.insertTargetGap !== null) {
+      insertIdx = Math.min(nodes.length - 1, state.insertTargetGap + 1);
+      state.insertTargetGap = null;
+    } else if (state.selected.length) {
+      const idx = nodes.findIndex(n => n.id === state.selected[state.selected.length - 1]);
+      if (idx > 0 && idx < nodes.length - 1) insertIdx = idx + 1;
+    }
+    const prev = nodes[insertIdx - 1];
+    const startUs = prev.kind === 'start' ? 240000 : endAt(prev) + 180000;
+    const step = { ...newStep, start_us: startUs };
+    const delta = step.duration_us + 180000;
+    const before = nodes.slice(0, insertIdx);
+    const after = nodes.slice(insertIdx).map(n => ({ ...n, start_us: n.start_us + delta }));
+    state.selected = [step.id];
+    state.selectedGaps = [];
+    commitNodes([...before, step, ...after]);
+    showToast(`已插入「${step.label}」`);
+  }
+
+  function addFragment(kind) {
+    if (kind === 'wait') insertStepIntoSequence({ id: `wait-${Date.now().toString(36)}`, kind: 'wait', label: '等待节奏', duration_us: 500000 });
+    if (kind === 'combo') insertStepIntoSequence({ id: `combo-${Date.now().toString(36)}`, kind: 'combo', label: '组合输入 (Ctrl+E)', duration_us: 60000 });
+    if (kind === 'loop') insertStepIntoSequence({ id: `loop-${Date.now().toString(36)}`, kind: 'loop', label: '轻击循环片段', duration_us: 720000, count: 3, gap_us: 240000 });
+  }
+
+  function applyBatchEdit() {
+    const valSec = parseFloat(state.batchVal);
+    if (!Number.isFinite(valSec)) { showToast('请输入有效的秒数', true); return; }
+    const usVal = Math.round(valSec * 1e6);
+    const proj = getProject();
+    let nodes = structuredClone(proj.rotation.nodes);
+
+    if (state.selectedGaps.length) {
+      const sorted = [...state.selectedGaps].sort((a, b) => a - b);
+      for (const idx of sorted) {
+        const curGap = rowGapAfter(nodes, idx);
+        const nextGap = state.batchOp === 'set' ? usVal : curGap + usVal;
+        const delta = nextGap - curGap;
+        if (state.timingMode === 'push') nodes = shiftFrom(nodes, idx + 1, delta);
+        else if (idx + 1 < nodes.length - 1) nodes[idx + 1].start_us = Math.max(0, nodes[idx + 1].start_us + delta);
+      }
+      commitNodes(nodes);
+      showToast(`已更新 ${sorted.length} 处间隔`);
+    } else if (state.selected.length) {
+      nodes.forEach((n, idx) => {
+        if (!state.selected.includes(n.id)) return;
+        const nextDur = Math.max(0, state.batchOp === 'set' ? usVal : n.duration_us + usVal);
+        const delta = nextDur - n.duration_us;
+        n.duration_us = nextDur;
+        if (state.timingMode === 'push') {
+          for (let j = idx + 1; j < nodes.length; j++) nodes[j].start_us = Math.max(0, nodes[j].start_us + delta);
+        }
+      });
+      commitNodes(nodes);
+      showToast(`已批量调整 ${state.selected.length} 项时长`);
+    }
+  }
+
+  function renderSequenceSpine() {
+    const proj = getProject();
+    const nodes = proj.rotation.nodes;
+    const host = $('#seqSpineList');
+    if (!host) return;
+    const issues = diagnose(proj);
+
+    host.innerHTML = nodes.slice(0, -1).map((node, i) => {
+      const gapUs = rowGapAfter(nodes, i);
+      const gapSelected = state.selectedGaps.includes(i);
+      const gapOverlap = i > 0 && i < nodes.length - 2 && gapUs < 0;
+      const nextStep = nodes[i + 1];
+      const isEditable = i + 1 < nodes.length - 1;
+      const isRowSel = isEditable && state.selected.includes(nextStep.id);
+      const isPlayingRow = isEditable && state.telemetry.state === 'playing' && state.telemetry.step_index === i + 1;
+      const dir = isEditable ? dirInfo(nextStep.direction) : null;
+      const rCount = isEditable && nextStep.rapid_tap ? rapidCount(nextStep.duration_us, nextStep.rapid_tap) : 0;
+      const stepIssues = isEditable ? issues.filter(iss => iss.stepId === nextStep.id) : [];
+
+      return `
+        <div>
+          <div class="gap-row" data-gap-row="${i}">
+            ${state.editingGap === i ? `
+              <div class="num-box" style="position:relative;z-index:2;background:var(--bg-cell)" onclick="event.stopPropagation()">
+                <input type="number" step="0.001" id="inlineGapInput" aria-label="编辑间隔秒数" value="${sec(gapUs)}">
+                <span>s</span>
+              </div>
+            ` : `
+              <button type="button" class="gap-chip ${gapSelected ? 'selected' : ''} ${gapOverlap ? 'overlap' : ''}"
+                title="单击选中，双击就地编辑，Ctrl/Shift 多选">
+                ${gapOverlap ? '✕ 重叠 ' + sec(gapUs) + ' s' : gapUs === 0 ? '紧接 0.000 s' : '间隔 +' + sec(gapUs) + ' s'}
+              </button>
+            `}
+            <button type="button" class="gap-insert ${state.insertTargetGap === i ? 'pinned' : ''}" data-pin-gap="${i}">
+              ${state.insertTargetGap === i ? '✓ 将插入此处' : '+ 插入'}
+            </button>
+          </div>
+
+          ${isEditable ? `
+            <div class="seq-row ${isRowSel ? 'selected' : ''} ${isPlayingRow ? 'playing' : ''}" data-row-id="${esc(nextStep.id)}" data-row-idx="${i + 1}">
+              <div class="seq-left">
+                <input type="checkbox" aria-label="选择 ${esc(nextStep.label)}" ${isRowSel ? 'checked' : ''} data-row-check="${esc(nextStep.id)}">
+                <span class="seq-idx">${String(i + 1).padStart(2, '0')}</span>
+                <span class="seq-kind-ico ${nextStep.kind === 'wait' ? 'wait' : nextStep.kind === 'loop' ? 'loop' : ''}" aria-hidden="true">
+                  ${nextStep.kind === 'wait' ? '⏱' : nextStep.kind === 'loop' ? '↻' : nextStep.kind === 'combo' ? '⌘' : '⚡'}
+                </span>
+              </div>
+
+              <div class="seq-main">
+                <div class="seq-top">
+                  <strong>${esc(nextStep.label)}</strong>
+                  ${nextStep.action && proj.keymap.bindings[nextStep.action] ? `<span class="keycap">${esc(chordStr(proj.keymap.bindings[nextStep.action]))}</span>` : ''}
+                  ${nextStep.kind === 'loop' ? `<span class="keycap">×${nextStep.count || 2}</span>` : ''}
+                  ${nextStep.kind === 'action' ? `
+                    <button type="button" class="chip-btn ${dir ? 'dir-active' : ''}" data-pop-dir="${esc(nextStep.id)}" aria-label="设置 ${esc(nextStep.label)} 同时方向">
+                      ${dir ? `${dir.arrow} ${esc(dir.keys)}` : '🧭 方向'}
+                    </button>
+                    <button type="button" class="chip-btn ${nextStep.rapid_tap ? 'rapid-active' : ''}" data-pop-rapid="${esc(nextStep.id)}" aria-label="设置 ${esc(nextStep.label)} 速点">
+                      ${nextStep.rapid_tap ? `⚡ 速点 ×${rCount} · ${Math.round(nextStep.rapid_tap.interval_us / 1000)}ms` : '速点'}
+                    </button>
+                  ` : ''}
+                  ${stepIssues.some(x => x.severity === 'error') ? `<span class="status-pill err">✕ 冲突</span>` : stepIssues.length ? `<span class="status-pill warn">▲ 后摇</span>` : ''}
+                </div>
+                <div class="seq-sub">
+                  ${{ action: '动作', wait: '等待', combo: '组合输入', loop: '有限循环' }[nextStep.kind] || nextStep.kind}
+                  ${nextStep.weapon != null ? ` · ${esc(proj.build.weapons[nextStep.weapon] || '')}` : ''}
+                  ${(nextStep.animation_us || 0) > nextStep.duration_us ? ` · 后摇占用 ${sec(nextStep.animation_us)}s` : ''}
+                </div>
+              </div>
+
+              <div class="seq-start-col">${sec(nextStep.start_us)} <small style="color:var(--label-2);font-weight:400">s</small></div>
+
+              <div class="num-box" onclick="event.stopPropagation()">
+                <input type="number" step="0.001" min="0" aria-label="${esc(nextStep.label)} 按住时长" data-row-dur="${i + 1}" value="${sec(nextStep.duration_us)}">
+                <span>s</span>
+              </div>
+
+              <div class="seq-row-actions" onclick="event.stopPropagation()">
+                <button type="button" class="btn btn--sm btn--icon" aria-label="上移" data-move-up="${i + 1}" ${i + 1 <= 1 ? 'disabled' : ''}>↑</button>
+                <button type="button" class="btn btn--sm btn--icon" aria-label="下移" data-move-down="${i + 1}" ${i + 1 >= nodes.length - 2 ? 'disabled' : ''}>↓</button>
+                <button type="button" class="btn btn--sm btn--icon" aria-label="删除" data-row-del="${esc(nextStep.id)}">✕</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    // Gap interactions
+    host.querySelectorAll('[data-gap-row]').forEach(el => {
+      const idx = Number(el.dataset.gapRow);
+      el.onclick = e => {
+        if (e.target.closest('[data-pin-gap]')) return;
+        state.selected = [];
+        if (e.ctrlKey || e.metaKey) {
+          state.selectedGaps = state.selectedGaps.includes(idx) ? state.selectedGaps.filter(g => g !== idx) : [...state.selectedGaps, idx];
+        } else {
+          state.selectedGaps = [idx];
+        }
+        renderEditorView($('#mainView'));
+      };
+      el.ondblclick = e => {
+        e.stopPropagation();
+        state.editingGap = idx;
+        renderSequenceSpine();
+        const inp = $('#inlineGapInput');
+        if (inp) {
+          inp.focus(); inp.select();
+          const commitGap = () => {
+            const v = parseFloat(inp.value);
+            state.editingGap = null;
+            if (Number.isFinite(v)) {
+              const curGap = rowGapAfter(nodes, idx);
+              const delta = Math.round(v * 1e6) - curGap;
+              commitNodes(state.timingMode === 'push' ? shiftFrom(nodes, idx + 1, delta) : nodes.map((n, j) => j === idx + 1 ? { ...n, start_us: Math.max(0, n.start_us + delta) } : n));
+            } else renderSequenceSpine();
+          };
+          inp.onblur = commitGap;
+          inp.onkeydown = ev => { if (ev.key === 'Enter') inp.blur(); if (ev.key === 'Escape') { state.editingGap = null; renderSequenceSpine(); } };
+        }
+      };
+    });
+
+    host.querySelectorAll('[data-pin-gap]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const idx = Number(b.dataset.pinGap);
+      state.insertTargetGap = state.insertTargetGap === idx ? null : idx;
+      renderEditorView($('#mainView'));
+    });
+
+    // Row interactions
+    host.querySelectorAll('[data-row-id]').forEach(row => {
+      const sid = row.dataset.rowId;
+      row.onclick = e => {
+        if (e.target.closest('[data-pop-dir], [data-pop-rapid]')) return;
+        state.selectedGaps = [];
+        if (e.ctrlKey || e.metaKey) {
+          state.selected = state.selected.includes(sid) ? state.selected.filter(x => x !== sid) : [...state.selected, sid];
+        } else if (e.shiftKey && state.selected.length) {
+          const ids = nodes.slice(1, -1).map(n => n.id);
+          const a = ids.indexOf(state.selected[0]), b = ids.indexOf(sid);
+          const [lo, hi] = a <= b ? [a, b] : [b, a];
+          state.selected = ids.slice(lo, hi + 1);
+        } else {
+          state.selected = [sid];
+        }
+        renderEditorView($('#mainView'));
+      };
+    });
+
+    host.querySelectorAll('[data-row-check]').forEach(cb => cb.onclick = e => {
+      e.stopPropagation();
+      const sid = cb.dataset.rowCheck;
+      state.selectedGaps = [];
+      state.selected = state.selected.includes(sid) ? state.selected.filter(x => x !== sid) : [...state.selected, sid];
+      renderEditorView($('#mainView'));
+    });
+
+    host.querySelectorAll('[data-row-dur]').forEach(inp => inp.onchange = () => {
+      const idx = Number(inp.dataset.rowDur);
+      const valUs = Math.max(0, Math.round((parseFloat(inp.value) || 0) * 1e6));
+      const next = structuredClone(nodes);
+      const delta = valUs - next[idx].duration_us;
+      next[idx].duration_us = valUs;
+      commitNodes(state.timingMode === 'push' ? shiftFrom(next, idx + 1, delta) : next);
+    });
+
+    host.querySelectorAll('[data-move-up]').forEach(b => b.onclick = () => {
+      const idx = Number(b.dataset.moveUp);
+      commitNodes(reorderNode(nodes, idx, idx - 1));
+    });
+    host.querySelectorAll('[data-move-down]').forEach(b => b.onclick = () => {
+      const idx = Number(b.dataset.moveDown);
+      commitNodes(reorderNode(nodes, idx, idx + 1));
+    });
+    host.querySelectorAll('[data-row-del]').forEach(b => b.onclick = () => {
+      const sid = b.dataset.rowDel;
+      state.selected = state.selected.filter(x => x !== sid);
+      commitNodes(nodes.filter(n => n.id !== sid));
+    });
+    host.querySelectorAll('[data-pop-dir]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      openDirectionPopover(b, b.dataset.popDir);
+    });
+    host.querySelectorAll('[data-pop-rapid]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      openRapidPopover(b, b.dataset.popRapid);
+    });
+  }
+
+  function renderInspector() {
+    const proj = getProject();
+    const nodes = proj.rotation.nodes;
+    const host = $('#inspectorBody');
+    if (!host) return;
+
+    const picked = nodes.filter(n => state.selected.includes(n.id));
+    const current = picked.length === 1 ? picked[0] : null;
+    const currentIdx = current ? nodes.findIndex(n => n.id === current.id) : -1;
+    const issues = diagnose(proj);
+
+    if (state.selectedGaps.length > 0) {
+      const gIdx = state.selectedGaps[0];
+      const gapUs = rowGapAfter(nodes, gIdx);
+      host.innerHTML = `
+        <div class="pane-head"><h2>间隔详情</h2><span class="status-pill info">${state.selectedGaps.length} 处</span></div>
+        <div class="insp-scroll">
+          <div style="font-weight:600">${state.selectedGaps.length === 1 ? `${esc(nodes[gIdx]?.label)} → ${esc(nodes[gIdx + 1]?.label)}` : `已选中 ${state.selectedGaps.length} 处连接间隔`}</div>
+          <div class="field-block">
+            <span class="field-label">时间联动方式</span>
+            <div class="segmented" style="display:flex;width:100%">
+              <button type="button" style="flex:1" data-insp-mode="push" aria-pressed="${state.timingMode === 'push'}">推动后续</button>
+              <button type="button" style="flex:1" data-insp-mode="lock" aria-pressed="${state.timingMode === 'lock'}">锁定后续</button>
+            </div>
+          </div>
+          <div class="field-block">
+            <label for="inspGapVal">目标间隔时长 (s)</label>
+            <div class="num-box" style="width:100%"><input id="inspGapVal" type="number" step="0.001" style="flex:1" value="${sec(gapUs)}"><span>s</span></div>
+          </div>
+          <button type="button" class="btn btn--prominent" id="inspGapApplyBtn">应用间隔</button>
+        </div>
+      `;
+      host.querySelectorAll('[data-insp-mode]').forEach(b => b.onclick = () => { state.timingMode = b.dataset.inspMode; renderInspector(); });
+      $('#inspGapApplyBtn').onclick = () => {
+        state.batchOp = 'set';
+        state.batchVal = $('#inspGapVal').value;
+        applyBatchEdit();
+      };
+      return;
+    }
+
+    if (picked.length > 1) {
+      host.innerHTML = `
+        <div class="pane-head"><h2>批量参数</h2><span class="status-pill info">已选 ${picked.length} 项</span></div>
+        <div class="insp-scroll">
+          <p style="color:var(--label-2);margin:0">请使用序列区顶部的浮动 Liquid Glass 批改栏统一设定或增减时长，或在此切换联动方式：</p>
+          <div class="segmented" style="display:flex;width:100%">
+            <button type="button" style="flex:1" data-insp-mode="push" aria-pressed="${state.timingMode === 'push'}">推动后续</button>
+            <button type="button" style="flex:1" data-insp-mode="lock" aria-pressed="${state.timingMode === 'lock'}">锁定后续</button>
+          </div>
+        </div>
+      `;
+      host.querySelectorAll('[data-insp-mode]').forEach(b => b.onclick = () => { state.timingMode = b.dataset.inspMode; renderEditorView($('#mainView')); });
+      return;
+    }
+
+    if (!current) {
+      host.innerHTML = `
+        <div class="pane-head"><h2>实时健康诊断</h2><span class="status-pill ${issues.length ? 'warn' : 'ok'}">${issues.length ? `${issues.length} 项` : '通过'}</span></div>
+        <div class="insp-scroll">
+          ${issues.length === 0 ? `
+            <div class="group-card group-card-pad" style="background:var(--green-tint);color:var(--green-text)">
+              <strong>✓ 未发现按键冲突或时间异常</strong>
+              <p style="margin:6px 0 0;font-size:12px">点击左侧表格任意操作行或间隔连接线即可精细编辑参数与 8 向同时方向。</p>
+            </div>
+          ` : issues.map(iss => `
+            <button type="button" class="group-card group-card-pad" data-jump-issue="${esc(iss.stepId || '')}" style="border:0;text-align:left;cursor:pointer;background:${iss.severity === 'error' ? 'var(--red-tint)' : 'var(--orange-tint)'}">
+              <strong style="color:${iss.severity === 'error' ? 'var(--red-text)' : 'var(--orange-text)'}">${iss.severity === 'error' ? '✕' : '▲'} ${esc(iss.title)}</strong>
+              <p style="margin:4px 0 0;font-size:12px;color:var(--label-2)">${esc(iss.detail)}</p>
+            </button>
+          `).join('')}
+        </div>
+      `;
+      host.querySelectorAll('[data-jump-issue]').forEach(b => b.onclick = () => {
+        if (b.dataset.jumpIssue) { state.selected = [b.dataset.jumpIssue]; renderEditorView($('#mainView')); }
+      });
+      return;
+    }
+
+    const curDirKey = [...(current.direction || [])].sort().join('+');
+    const leadMs = Math.round((current.dir_lead_us ?? 20000) / 1000);
+    const rt = current.rapid_tap || null;
+    const rtCount = rt ? rapidCount(current.duration_us, rt) : 0;
+
+    host.innerHTML = `
+      <div class="pane-head">
+        <h2>操作参数</h2>
+        <span class="num" style="color:var(--label-2);font-size:12px">${currentIdx} / ${nodes.length - 2}</span>
+      </div>
+      <div class="insp-scroll">
+        <div class="field-block">
+          <label for="inspLabel">操作名称</label>
+          <input class="field" id="inspLabel" value="${esc(current.label)}">
+        </div>
+
+        ${current.kind === 'action' ? `
+          <div class="field-block">
+            <label for="inspAction">绑定动作</label>
+            <select class="apple-select" id="inspAction">
+              ${Object.keys(proj.keymap.bindings).map(k => `<option value="${esc(k)}" ${current.action === k ? 'selected' : ''}>${esc(COMMON_ACTIONS[k] || k)} · ${esc(chordStr(proj.keymap.bindings[k]))}</option>`).join('')}
+            </select>
+          </div>
+
+          <div class="field-block">
+            <span class="field-label">8 向同时方向（预按提前 ${leadMs} ms）</span>
+            <div class="dir-grid">
+              ${DIRECTION_CELLS.map(c => {
+                const ck = [...c.actions].sort().join('+');
+                const isOn = curDirKey === ck && (c.actions.length > 0 || !curDirKey);
+                return `<button type="button" class="dir-cell ${isOn ? 'on' : ''}" data-insp-dir="${esc(c.id)}">
+                  <strong>${c.arrow}</strong><small>${esc(c.keys)}</small>
+                </button>`;
+              }).join('')}
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
+              <span style="font-size:11px;color:var(--label-2)">方向预按提前量</span>
+              <div class="num-box"><input type="number" min="0" max="200" step="5" id="inspDirLead" aria-label="方向预按提前量" value="${leadMs}"><span>ms</span></div>
+            </div>
+          </div>
+
+          <div class="field-block">
+            <span class="field-label">按下方式（长按 / 速点容错）</span>
+            <div class="segmented" style="display:flex;width:100%">
+              <button type="button" style="flex:1" data-insp-rt="off" aria-pressed="${!rt}">单次按住</button>
+              <button type="button" style="flex:1" data-insp-rt="on" aria-pressed="${!!rt}">窗口速点</button>
+            </div>
+            ${rt ? `
+              <div class="pulse-track" aria-hidden="true">
+                ${Array.from({ length: Math.min(18, rtCount) }, (_, idx) => {
+                  const left = (100 * idx * rt.interval_us) / Math.max(1, current.duration_us);
+                  const w = Math.max(2, (100 * rt.hold_us) / Math.max(1, current.duration_us));
+                  return `<i class="pulse-bar" style="left:${left}%;width:${Math.min(100 - left, w)}%"></i>`;
+                }).join('')}
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--label-2)">
+                <span>${sec(current.duration_us)}s 内触发 <b>${rtCount}</b> 次</span>
+                <span>周期 ${Math.round(rt.interval_us / 1000)}ms / 按住 ${Math.round(rt.hold_us / 1000)}ms</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">
+                ${RAPID_PRESETS.map(pr => {
+                  const on = rt.interval_us === pr.interval_us && rt.hold_us === pr.hold_us;
+                  return `<button type="button" class="btn btn--sm ${on ? 'btn--tinted' : ''}" data-rt-preset="${pr.id}">${pr.name} ${pr.interval_us / 1000}ms</button>`;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        <div class="field-block">
+          <span class="field-label">时间联动方式</span>
+          <div class="segmented" style="display:flex;width:100%">
+            <button type="button" style="flex:1" data-insp-mode="push" aria-pressed="${state.timingMode === 'push'}">推动后续</button>
+            <button type="button" style="flex:1" data-insp-mode="lock" aria-pressed="${state.timingMode === 'lock'}">锁定后续</button>
+          </div>
+          <div class="form-grid-2" style="margin-top:6px">
+            <div class="field-block">
+              <label for="inspStart">开始时刻</label>
+              <div class="num-box" style="width:100%"><input id="inspStart" type="number" step="0.001" min="0" style="flex:1" value="${sec(current.start_us)}"><span>s</span></div>
+            </div>
+            <div class="field-block">
+              <label for="inspDur">${current.kind === 'wait' ? '等待时长' : '按住时长'}</label>
+              <div class="num-box" style="width:100%"><input id="inspDur" type="number" step="0.001" min="0" style="flex:1" value="${sec(current.duration_us)}"><span>s</span></div>
+            </div>
+            <div class="field-block">
+              <label for="inspGapAfter">后置间隔</label>
+              <div class="num-box" style="width:100%"><input id="inspGapAfter" type="number" step="0.001" style="flex:1" value="${sec(rowGapAfter(nodes, currentIdx))}"><span>s</span></div>
+            </div>
+            <div class="field-block">
+              <label for="inspAnim">动画占用</label>
+              <div class="num-box" style="width:100%"><input id="inspAnim" type="number" step="0.001" min="0" style="flex:1" value="${sec(current.animation_us || 0)}"><span>s</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="insp-foot">
+        <button type="button" class="btn btn--sm" id="inspUpBtn" ${currentIdx < 2 ? 'disabled' : ''}>上移</button>
+        <button type="button" class="btn btn--sm" id="inspDownBtn" ${currentIdx >= nodes.length - 2 ? 'disabled' : ''}>下移</button>
+        <span class="stage-spacer"></span>
+        <button type="button" class="btn btn--sm btn--destructive-tint" id="inspDelBtn">删除操作</button>
+      </div>
+    `;
+
+    $('#inspLabel').onchange = e => {
+      const next = structuredClone(nodes);
+      next[currentIdx].label = e.target.value;
+      commitNodes(next);
+    };
+    if ($('#inspAction')) $('#inspAction').onchange = e => {
+      const next = structuredClone(nodes);
+      next[currentIdx].action = e.target.value;
+      commitNodes(next);
+    };
+    host.querySelectorAll('[data-insp-dir]').forEach(b => b.onclick = () => {
+      const cell = DIRECTION_CELLS.find(c => c.id === b.dataset.inspDir);
+      const next = structuredClone(nodes);
+      next[currentIdx].direction = cell.actions;
+      next[currentIdx].dir_lead_us = cell.actions.length ? (next[currentIdx].dir_lead_us ?? 20000) : undefined;
+      commitNodes(next);
+    });
+    if ($('#inspDirLead')) $('#inspDirLead').onchange = e => {
+      const next = structuredClone(nodes);
+      next[currentIdx].dir_lead_us = Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 1000));
+      commitNodes(next);
+    };
+    host.querySelectorAll('[data-insp-rt]').forEach(b => b.onclick = () => {
+      const next = structuredClone(nodes);
+      next[currentIdx].rapid_tap = b.dataset.inspRt === 'on' ? { interval_us: 45000, hold_us: 20000 } : undefined;
+      commitNodes(next);
+    });
+    host.querySelectorAll('[data-rt-preset]').forEach(b => b.onclick = () => {
+      const pr = RAPID_PRESETS.find(x => x.id === b.dataset.rtPreset);
+      const next = structuredClone(nodes);
+      next[currentIdx].rapid_tap = { interval_us: pr.interval_us, hold_us: pr.hold_us };
+      commitNodes(next);
+    });
+    host.querySelectorAll('[data-insp-mode]').forEach(b => b.onclick = () => { state.timingMode = b.dataset.inspMode; renderEditorView($('#mainView')); });
+    $('#inspStart').onchange = e => {
+      const valUs = Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 1e6));
+      const next = structuredClone(nodes);
+      const delta = valUs - next[currentIdx].start_us;
+      next[currentIdx].start_us = valUs;
+      commitNodes(state.timingMode === 'push' ? shiftFrom(next, currentIdx + 1, delta) : next);
+    };
+    $('#inspDur').onchange = e => {
+      const valUs = Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 1e6));
+      const next = structuredClone(nodes);
+      const delta = valUs - next[currentIdx].duration_us;
+      next[currentIdx].duration_us = valUs;
+      commitNodes(state.timingMode === 'push' ? shiftFrom(next, currentIdx + 1, delta) : next);
+    };
+    $('#inspGapAfter').onchange = e => {
+      const valUs = Math.round((parseFloat(e.target.value) || 0) * 1e6);
+      const curGap = rowGapAfter(nodes, currentIdx);
+      const delta = valUs - curGap;
+      commitNodes(state.timingMode === 'push' ? shiftFrom(nodes, currentIdx + 1, delta) : nodes.map((n, j) => j === currentIdx + 1 ? { ...n, start_us: Math.max(0, n.start_us + delta) } : n));
+    };
+    $('#inspAnim').onchange = e => {
+      const next = structuredClone(nodes);
+      next[currentIdx].animation_us = Math.max(0, Math.round((parseFloat(e.target.value) || 0) * 1e6));
+      commitNodes(next);
+    };
+    $('#inspUpBtn').onclick = () => commitNodes(reorderNode(nodes, currentIdx, currentIdx - 1));
+    $('#inspDownBtn').onclick = () => commitNodes(reorderNode(nodes, currentIdx, currentIdx + 1));
+    $('#inspDelBtn').onclick = () => { state.selected = []; commitNodes(nodes.filter(n => n.id !== current.id)); };
+  }
+
+  /* ==================== View 2: Recording Studio ==================== */
+  function renderRecordView(host) {
+    const proj = getProject();
+    const rec = state.recordings.find(r => r.id === state.recId) || state.recordings[0];
+    const totalUs = Math.max(1, rec?.duration_us || 1);
+    const fromUs = Math.max(0, Math.min(state.recTrimFrom, totalUs));
+    const toUs = Math.max(fromUs, Math.min(state.recTrimTo || totalUs, totalUs));
+    const isArmed = state.telemetry.state === 'armed_record';
+    const isRec = state.telemetry.state === 'recording';
+
+    host.innerHTML = `
+      <div class="section-scroll">
+        <div class="page-header-row">
+          <div>
+            <h1>手打录制</h1>
+            <p>非破坏性采集实机手打按键流，自动识别蓄力与高频连点簇</p>
+          </div>
+          <span class="keycap">F${state.controls.record} 启停 · F${state.controls.stop} 停止</span>
+        </div>
+
+        <p class="group-header">录制发射台</p>
+        <section class="group-card group-card-pad">
+          <div class="form-grid-3" style="margin-bottom:12px">
+            <div class="field-block">
+              <label for="recWeaponSel">本次起手武学</label>
+              <select class="apple-select" id="recWeaponSel">
+                ${proj.build.weapons.map((w, i) => `<option value="${i}" ${state.recStartWeapon === i ? 'selected' : ''}>${esc(w)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field-block">
+              <label for="recDelayInput">倒计时</label>
+              <div class="num-box" style="width:100%"><input id="recDelayInput" type="number" min="0" max="60" style="flex:1" value="${state.recDelay}"><span>s</span></div>
+            </div>
+            <div class="field-block">
+              <span class="field-label">WASD 移动录制开关</span>
+              <div class="segmented" style="display:flex;width:100%">
+                ${[['off','不录移动'],['attach','吸附方向'],['full','独立行']].map(([k, l]) => `<button type="button" style="flex:1" data-rec-move="${k}" aria-pressed="${state.recMoveMode === k}">${l}</button>`).join('')}
+              </div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-top:10px;border-top:0.5px solid var(--hairline)">
+            <div style="display:flex;align-items:center;gap:10px">
+              <button type="button" class="switch" role="switch" id="recMotionSwitch" aria-checked="${state.recMotion}" aria-label="同时录制鼠标视角"></button>
+              <span>同时录制鼠标视角</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button type="button" class="btn btn--tinted" id="recArmBtn">${isArmed ? '取消 F' + state.controls.record + ' 待命' : '准备 F' + state.controls.record + ' 录制'}</button>
+              <button type="button" class="btn ${isRec ? 'btn--destructive' : 'btn--prominent'}" id="recStartBtn">${isRec ? '停止录制' : '倒计时录制'}</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="split-2col">
+          <div>
+            <p class="group-header">录制库 (${state.recordings.length})</p>
+            <div class="group-card">
+              ${state.recordings.map(r => `
+                <div class="list-row" style="cursor:pointer;${r.id === rec?.id ? 'background:var(--accent-tint)' : ''}" data-pick-rec="${esc(r.id)}">
+                  <div style="min-width:0;flex:1">
+                    <div style="font-weight:600;${r.id === rec?.id ? 'color:var(--accent-text)' : ''}">${esc(r.name)}</div>
+                    <small style="color:var(--label-2)">${esc(r.build)} · ${sec(r.duration_us)} s · ${r.count} 事件</small>
+                  </div>
+                  <button type="button" class="btn btn--sm btn--icon" aria-label="删除录制 ${esc(r.name)}" data-del-rec="${esc(r.id)}">✕</button>
+                </div>
+              `).join('') || `<div class="group-card-pad" style="color:var(--label-2)">暂无录制记录</div>`}
+            </div>
+          </div>
+
+          <div>
+            ${rec ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:8px;flex-wrap:wrap">
+                <p class="group-header" style="margin:0 0 0 4px">智能识别与单步精修 · ${esc(rec.name)}</p>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn btn--sm" id="recExportBtn">导出 JSON</button>
+                  <button type="button" class="btn btn--sm btn--prominent" id="recConvertBtn">生成可编辑轴</button>
+                </div>
+              </div>
+
+              <section class="group-card group-card-pad">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+                  <span style="color:var(--label-2);font-size:12px">${esc(rec.created_at)} · ${esc(rec.reason)} · ${esc(rec.weapon)}起手</span>
+                  <code class="num" style="font-size:12px">${sec(fromUs)}s — ${sec(toUs)}s（有效 ${sec(toUs - fromUs)}s）</code>
+                </div>
+                <div class="trim-track" aria-hidden="true">
+                  <div class="trim-window" style="left:${(100 * fromUs) / totalUs}%;width:${Math.max(1, (100 * (toUs - fromUs)) / totalUs)}%"></div>
+                  ${rec.ops.map(o => `<i class="trim-tick" style="left:${(100 * o.start_us) / totalUs}%"></i>`).join('')}
+                </div>
+                <div class="form-grid-2" style="margin-bottom:12px">
+                  <div class="field-block"><label for="trimFromSlider">裁剪起点 (s)</label><input id="trimFromSlider" type="range" min="0" max="${totalUs}" step="10000" value="${fromUs}"></div>
+                  <div class="field-block"><label for="trimToSlider">裁剪终点 (s)</label><input id="trimToSlider" type="range" min="0" max="${totalUs}" step="10000" value="${toUs}"></div>
+                </div>
+
+                <div class="form-grid-3" style="padding-top:10px;border-top:0.5px solid var(--hairline)">
+                  <div class="field-block">
+                    <label for="optMoveMode">移动识别</label>
+                    <select class="apple-select" id="optMoveMode">
+                      <option value="off" ${state.recOpts.movement_mode === 'off' ? 'selected' : ''}>剔除移动</option>
+                      <option value="attach" ${state.recOpts.movement_mode === 'attach' ? 'selected' : ''}>吸附为招式方向</option>
+                      <option value="full" ${state.recOpts.movement_mode === 'full' ? 'selected' : ''}>保留独立移动行</option>
+                    </select>
+                  </div>
+                  <div class="field-block">
+                    <label for="optMashWin">连点合并窗口</label>
+                    <div class="num-box" style="width:100%"><input id="optMashWin" type="number" step="10" min="0" style="flex:1" value="${state.recOpts.mash_window_ms}"><span>ms</span></div>
+                  </div>
+                  <div class="field-block">
+                    <label for="optMashKeep">连点保留基准</label>
+                    <select class="apple-select" id="optMashKeep">
+                      <option value="last" ${state.recOpts.mash_keep === 'last' ? 'selected' : ''}>末次触发（推荐）</option>
+                      <option value="first" ${state.recOpts.mash_keep === 'first' ? 'selected' : ''}>首次触发</option>
+                    </select>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px;flex-wrap:wrap;gap:8px">
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <button type="button" class="switch" role="switch" id="optMergeLight" aria-checked="${state.recOpts.merge_light}" aria-label="折叠普攻连点"></button>
+                    <span style="font-size:12px">折叠普攻连点（默认不吞并轻击连段）</span>
+                  </div>
+                  <button type="button" class="btn btn--sm btn--tinted" id="recSaveEditsBtn">${state.recDirty ? '保存精修*' : '已保存精修'}</button>
+                </div>
+              </section>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+                <div class="segmented" role="tablist">
+                  <button type="button" role="tab" data-rec-sub="ops" aria-pressed="${state.recSubTab === 'ops'}">语义操作列表 (${rec.ops.filter(o => o.enabled).length}/${rec.ops.length})</button>
+                  <button type="button" role="tab" data-rec-sub="raw" aria-pressed="${state.recSubTab === 'raw'}">原始原子事件 (${rec.raw.length})</button>
+                </div>
+              </div>
+
+              ${state.recSubTab === 'ops' ? `
+                <div class="apple-table-wrap">
+                  <table class="apple-table">
+                    <thead><tr><th>启用</th><th>时刻</th><th>操作招式</th><th>时长</th><th>同时方向</th><th>连点 / 状态</th></tr></thead>
+                    <tbody>
+                      ${rec.ops.map(op => {
+                        const d = dirInfo(op.direction);
+                        const burstN = op.mash_burst?.length || 0;
+                        const expanded = state.recExpandedBurst === op.id;
+                        return `
+                          <tr class="${op.enabled ? '' : 'op-disabled'}">
+                            <td><input type="checkbox" ${op.enabled ? 'checked' : ''} aria-label="启用 ${esc(op.label)}" data-op-enable="${esc(op.id)}"></td>
+                            <td class="num">${sec(op.start_us)}s</td>
+                            <td><strong>${esc(op.label)}</strong></td>
+                            <td class="num">${sec(op.duration_us)}s</td>
+                            <td><span class="status-pill ${d ? 'ok' : 'neutral'}">${d ? `${d.arrow} ${esc(d.keys)}` : '无'}</span></td>
+                            <td>
+                              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                                ${burstN > 1 ? `<button type="button" class="btn btn--sm btn--tinted" data-toggle-burst="${esc(op.id)}">${expanded ? '▾' : '▸'} 连点 ×${burstN} · 第 ${op.selected_tap + 1} 下</button>` : ''}
+                                ${op.repaired ? `<span class="status-pill info">补松开</span>` : ''}
+                              </div>
+                            </td>
+                          </tr>
+                          ${expanded ? `
+                            <tr>
+                              <td colspan="6" style="background:var(--bg-grouped);padding:10px 14px">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+                                  <span style="font-size:12px">点选要采用的触发时刻（本次连点共 ${burstN} 次敲击）：</span>
+                                  <div style="display:flex;gap:6px">
+                                    <button type="button" class="btn btn--sm btn--tinted" data-burst-rapid="${esc(op.id)}">转为速点窗口</button>
+                                    <button type="button" class="btn btn--sm" data-burst-split="${esc(op.id)}">拆分为独立操作</button>
+                                  </div>
+                                </div>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                                  ${op.mash_burst.map((tap, tidx) => `
+                                    <button type="button" class="btn ${op.selected_tap === tidx ? 'btn--prominent' : ''}" data-pick-tap="${esc(op.id)}:${tidx}">
+                                      第 ${tidx + 1} 下 · @${sec(tap.start_us)}s
+                                    </button>
+                                  `).join('')}
+                                </div>
+                              </td>
+                            </tr>
+                          ` : ''}
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `
+                <div class="apple-table-wrap">
+                  <table class="apple-table">
+                    <thead><tr><th>顺位</th><th>时刻</th><th>输入</th><th>键位</th><th>当前武学</th><th>备注</th></tr></thead>
+                    <tbody>
+                      ${rec.raw.map(a => `
+                        <tr>
+                          <td class="num">#${a.order}</td>
+                          <td class="num">${sec(a.at_us)} s</td>
+                          <td>${a.op === 'down' ? '按下' : '松开'}</td>
+                          <td><span class="keycap">${esc(KEY_LABELS[a.code] || a.code)}</span></td>
+                          <td>${esc(a.weapon)}</td>
+                          <td style="color:var(--label-2)">${esc(a.note)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `}
+            ` : `<div class="group-card group-card-pad">请在左侧选择一条录制记录</div>`}
+          </div>
+        </div>
+      </div>
+    `;
+
+    $('#recWeaponSel').onchange = e => { state.recStartWeapon = Number(e.target.value); };
+    $('#recDelayInput').onchange = e => { state.recDelay = Math.max(0, Number(e.target.value) || 0); };
+    host.querySelectorAll('[data-rec-move]').forEach(b => b.onclick = () => { state.recMoveMode = b.dataset.recMove; renderRecordView(host); });
+    $('#recMotionSwitch').onclick = () => { state.recMotion = !state.recMotion; renderRecordView(host); };
+    $('#recArmBtn').onclick = () => setTelemetryState(isArmed ? 'idle' : 'armed_record');
+    $('#recStartBtn').onclick = () => setTelemetryState(isRec ? 'idle' : 'recording');
+
+    host.querySelectorAll('[data-pick-rec]').forEach(row => row.onclick = e => {
+      if (e.target.closest('[data-del-rec]')) return;
+      state.recId = row.dataset.pickRec;
+      const r = state.recordings.find(x => x.id === state.recId);
+      state.recTrimFrom = 0; state.recTrimTo = r ? r.duration_us : 0;
+      renderRecordView(host);
+    });
+    host.querySelectorAll('[data-del-rec]').forEach(btn => btn.onclick = e => {
+      e.stopPropagation();
+      const target = state.recordings.find(x => x.id === btn.dataset.delRec);
+      openConfirmDialog('删除录制记录', `确定永久删除「${target?.name}」及其精修记录吗？此操作不可撤销。`, () => {
+        state.recordings = state.recordings.filter(x => x.id !== target.id);
+        renderAll();
+        showToast('已删除录制记录');
+      });
+    });
+
+    if ($('#trimFromSlider')) $('#trimFromSlider').oninput = e => { state.recTrimFrom = Math.min(Number(e.target.value), toUs); renderRecordView(host); };
+    if ($('#trimToSlider')) $('#trimToSlider').oninput = e => { state.recTrimTo = Math.max(Number(e.target.value), fromUs); renderRecordView(host); };
+    if ($('#optMergeLight')) $('#optMergeLight').onclick = () => { state.recOpts.merge_light = !state.recOpts.merge_light; state.recDirty = true; renderRecordView(host); };
+    if ($('#recSaveEditsBtn')) $('#recSaveEditsBtn').onclick = () => { state.recDirty = false; renderRecordView(host); showToast('录制精修已保存'); };
+    if ($('#recExportBtn')) $('#recExportBtn').onclick = () => showToast(`已导出「${rec.name}.json」`);
+    if ($('#recConvertBtn')) $('#recConvertBtn').onclick = () => {
+      const enabledOps = rec.ops.filter(o => o.enabled && o.start_us >= fromUs && o.start_us <= toUs);
+      const newProj = structuredClone(proj);
+      newProj.id = `rec-axis-${Date.now().toString(36)}`;
+      newProj.name = `${rec.name} · 精修轴`;
+      newProj.saved = true;
+      newProj.rotation.nodes = linkNodes([
+        { id: 'start', kind: 'start', label: '开始', start_us: 0, duration_us: 0 },
+        ...enabledOps.map((o, idx) => ({ id: `rec-s-${idx}`, kind: 'action', label: o.label, action: o.action, start_us: o.start_us - fromUs, duration_us: o.duration_us, direction: o.direction, dir_lead_us: o.dir_lead_us })),
+        { id: 'end', kind: 'end', label: '结束', start_us: Math.max(500000, toUs - fromUs), duration_us: 0 }
+      ]);
+      state.projects.unshift(newProj);
+      state.projectId = newProj.id;
+      state.selected = newProj.rotation.nodes[1] ? [newProj.rotation.nodes[1].id] : [];
+      state.page = 'editor';
+      renderAll();
+      showToast('已生成可编辑排轴并打开编辑器');
+    };
+
+    host.querySelectorAll('[data-rec-sub]').forEach(b => b.onclick = () => { state.recSubTab = b.dataset.recSub; renderRecordView(host); });
+    host.querySelectorAll('[data-op-enable]').forEach(cb => cb.onchange = () => {
+      const op = rec.ops.find(x => x.id === cb.dataset.opEnable);
+      if (op) { op.enabled = cb.checked; state.recDirty = true; renderRecordView(host); }
+    });
+    host.querySelectorAll('[data-toggle-burst]').forEach(b => b.onclick = () => {
+      state.recExpandedBurst = state.recExpandedBurst === b.dataset.toggleBurst ? null : b.dataset.toggleBurst;
+      renderRecordView(host);
+    });
+    host.querySelectorAll('[data-pick-tap]').forEach(b => b.onclick = () => {
+      const [opId, tidx] = b.dataset.pickTap.split(':');
+      const op = rec.ops.find(x => x.id === opId);
+      if (op && op.mash_burst[Number(tidx)]) {
+        op.selected_tap = Number(tidx);
+        op.start_us = op.mash_burst[Number(tidx)].start_us;
+        op.duration_us = op.mash_burst[Number(tidx)].duration_us;
+        state.recDirty = true;
+        renderRecordView(host);
+      }
+    });
+    host.querySelectorAll('[data-burst-rapid]').forEach(b => b.onclick = () => {
+      const op = rec.ops.find(x => x.id === b.dataset.burstRapid);
+      if (op) { op.mash_burst = []; op.label = `${op.label} (速点窗)`; state.recExpandedBurst = null; state.recDirty = true; renderRecordView(host); showToast('已转为速点窗口'); }
+    });
+    host.querySelectorAll('[data-burst-split]').forEach(b => b.onclick = () => {
+      const idx = rec.ops.findIndex(x => x.id === b.dataset.burstSplit);
+      if (idx !== -1) {
+        const op = rec.ops[idx];
+        const expanded = op.mash_burst.map((t, i) => ({ ...op, id: `${op.id}-sp-${i}`, start_us: t.start_us, duration_us: t.duration_us, mash_burst: [], selected_tap: 0 }));
+        rec.ops.splice(idx, 1, ...expanded);
+        state.recExpandedBurst = null; state.recDirty = true; renderRecordView(host); showToast(`已拆分为 ${expanded.length} 个独立操作`);
+      }
+    });
+  }
+
+  /* ==================== View 3: Test Lab ==================== */
+  function renderTestView(host) {
+    const proj = getProject();
+    const isPlaying = state.telemetry.state === 'playing';
+    const isArmed = state.telemetry.state === 'armed_play';
+
+    host.innerHTML = `
+      <div class="section-scroll">
+        <div class="page-header-row">
+          <div>
+            <h1>打桩测试</h1>
+            <p>支持单轮验证、多轮连续取样与 A/B 装备心法交替对比</p>
+          </div>
+          <span class="keycap">F${state.controls.test_start} 启动 · F${state.controls.test_stop} 停止</span>
+        </div>
+
+        <div class="split-even">
+          <div>
+            <p class="group-header">打桩执行台</p>
+            <section class="group-card group-card-pad">
+              <div class="segmented" style="display:flex;width:100%;margin-bottom:14px" role="group" aria-label="测试模式">
+                ${[['one','单轮'],['multi','多轮重复'],['ab','A/B 交替']].map(([k, l]) => `<button type="button" style="flex:1" data-test-mode="${k}" aria-pressed="${state.testMode === k}">${l}</button>`).join('')}
+              </div>
+
+              <div class="form-grid-2" style="margin-bottom:12px">
+                <div class="field-block">
+                  <label for="testDelayInp">执行倒计时</label>
+                  <div class="num-box" style="width:100%"><input id="testDelayInp" type="number" min="0" max="60" style="flex:1" value="${state.testDelay}"><span>s</span></div>
+                </div>
+                <div class="field-block">
+                  <label for="testDurInp">计划统计时长</label>
+                  <div class="num-box" style="width:100%"><input id="testDurInp" type="number" step="0.1" style="flex:1" value="${state.testDuration}"><span>s</span></div>
+                </div>
+              </div>
+
+              ${state.testMode !== 'one' ? `
+                <div class="form-grid-3" style="margin-bottom:12px">
+                  <div class="field-block" style="grid-column:span 1"><label for="testTaskName">任务名称</label><input class="field" id="testTaskName" value="${esc(state.testTaskName)}"></div>
+                  <div class="field-block"><label for="testRounds">${state.testMode === 'ab' ? '每组轮数' : '轮数'}</label><div class="num-box" style="width:100%"><input id="testRounds" type="number" min="1" max="40" style="flex:1" value="${state.testRounds}"></div></div>
+                  <div class="field-block"><label for="testInterval">轮间等待</label><div class="num-box" style="width:100%"><input id="testInterval" type="number" min="0" style="flex:1" value="${state.testInterval}"><span>s</span></div></div>
+                </div>
+              ` : ''}
+
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:0.5px solid var(--hairline);border-bottom:0.5px solid var(--hairline);margin-bottom:12px">
+                <span>已确认装备、心法、起始武器和木桩状态</span>
+                <button type="button" class="switch" role="switch" id="testReadySwitch" aria-checked="${state.testReady}" aria-label="确认本轮已就绪"></button>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn ${isPlaying ? 'btn--destructive' : 'btn--prominent'}" id="testRunBtn" ${!state.testReady && !isPlaying ? 'disabled' : ''}>
+                  ${isPlaying ? '停止打桩 · F' + state.controls.test_stop : state.testMode === 'one' ? '执行一轮' : '开始下一轮'}
+                </button>
+                <button type="button" class="btn btn--tinted" id="testArmBtn" ${!state.testReady && !isArmed ? 'disabled' : ''}>
+                  ${isArmed ? '取消 F' + state.controls.test_start + ' 待命' : '准备 F' + state.controls.test_start + ' 启动'}
+                </button>
+                ${state.testMode !== 'one' ? `<button type="button" class="btn" id="testSaveTaskBtn">保存任务快照</button>` : ''}
+              </div>
+            </section>
+
+            <p class="group-header">测试协议细节</p>
+            <section class="group-card group-card-pad">
+              <details>
+                <summary style="cursor:pointer;font-weight:600">木桩练习 · 6 项统一实验口径</summary>
+                <div class="form-grid-2" style="margin-top:12px">
+                  <div class="field-block"><label>木桩条件</label><input class="field" value="木桩练习（无破防易伤）"></div>
+                  <div class="field-block"><label>起始资源与冷却</label><input class="field" value="满资源，技能冷却完毕"></div>
+                  <div class="field-block"><label>增益规则</label><input class="field" value="仅自身心法，无外部食物/队友增益"></div>
+                  <div class="field-block"><label>计时起点</label><input class="field" value="倒计时归零开始执行"></div>
+                </div>
+              </details>
+            </section>
+          </div>
+
+          <div>
+            <p class="group-header">A 组装备配置 · ${esc(proj.build.name)}</p>
+            <section class="group-card group-card-pad">
+              <div class="field-block" style="margin-bottom:10px"><label>装备名称</label><input class="field" id="gearAName" value="${esc(state.gearA.name)}"></div>
+              <div class="field-block" style="margin-bottom:10px"><label>装备与词条</label><textarea class="apple-textarea" id="gearAStats">${esc(state.gearA.stats)}</textarea></div>
+              <div class="field-block"><label>武学与心法配置</label><textarea class="apple-textarea" id="gearAArts">${esc(state.gearA.arts)}</textarea></div>
+            </section>
+
+            ${state.testMode === 'ab' ? `
+              <p class="group-header">B 组装备配置（对照实验组）</p>
+              <section class="group-card group-card-pad">
+                <div class="field-block" style="margin-bottom:10px"><label>装备名称</label><input class="field" id="gearBName" value="${esc(state.gearB.name)}"></div>
+                <div class="field-block" style="margin-bottom:10px"><label>装备与词条</label><textarea class="apple-textarea" id="gearBStats">${esc(state.gearB.stats)}</textarea></div>
+                <div class="field-block"><label>沿用 A 组心法</label><textarea class="apple-textarea" readonly>${esc(state.gearA.arts)}</textarea></div>
+              </section>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    host.querySelectorAll('[data-test-mode]').forEach(b => b.onclick = () => { state.testMode = b.dataset.testMode; renderTestView(host); });
+    $('#testReadySwitch').onclick = () => { state.testReady = !state.testReady; renderTestView(host); };
+    $('#testRunBtn').onclick = () => setTelemetryState(isPlaying ? 'idle' : 'playing');
+    $('#testArmBtn').onclick = () => setTelemetryState(isArmed ? 'idle' : 'armed_play');
+    if ($('#testSaveTaskBtn')) $('#testSaveTaskBtn').onclick = () => showToast(`已保存任务快照「${state.testTaskName}」`);
+    $('#gearAName').oninput = e => { state.gearA.name = e.target.value; };
+    $('#gearAStats').oninput = e => { state.gearA.stats = e.target.value; };
+    $('#gearAArts').oninput = e => { state.gearA.arts = e.target.value; };
+    if ($('#gearBName')) $('#gearBName').oninput = e => { state.gearB.name = e.target.value; };
+    if ($('#gearBStats')) $('#gearBStats').oninput = e => { state.gearB.stats = e.target.value; };
+  }
+
+  /* ==================== View 4: Results & OCR ==================== */
+  function renderResultsView(host) {
+    const img = state.images.find(x => x.id === state.imageId) || state.images[0];
+    const calcGroup = g => {
+      const vals = state.runs.filter(r => r.group === g && !r.exclusion && r.dps != null).map(r => r.dps).sort((a, b) => a - b);
+      if (!vals.length) return null;
+      const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
+      const median = (vals[Math.floor((vals.length - 1) / 2)] + vals[Math.floor(vals.length / 2)]) / 2;
+      return { n: vals.length, mean: Math.round(mean), median: Math.round(median), min: vals[0], max: vals[vals.length - 1] };
+    };
+    const statsA = calcGroup('A');
+    const statsB = calcGroup('B');
+    const diffPct = statsA && statsB ? (((statsB.mean - statsA.mean) / statsA.mean) * 100).toFixed(2) : null;
+
+    host.innerHTML = `
+      <div class="section-scroll">
+        <div class="page-header-row">
+          <div>
+            <h1>伤害统计与结算 OCR</h1>
+            <p>本地 Windows OCR 伤害识别、框选复核与 A/B 组调度误差对比</p>
+          </div>
+          <div class="segmented" role="tablist">
+            <button type="button" role="tab" data-res-tab="shots" aria-pressed="${state.resultsTab === 'shots'}">结算截图与 OCR (${state.images.length})</button>
+            <button type="button" role="tab" data-res-tab="stats" aria-pressed="${state.resultsTab === 'stats'}">打桩轮次与统计对比 (${state.runs.length})</button>
+          </div>
+        </div>
+
+        ${state.resultsTab === 'shots' ? `
+          <div class="split-2col">
+            <div>
+              <p class="group-header">截图历史</p>
+              <div class="group-card">
+                ${state.images.map(m => `
+                  <div class="list-row" style="cursor:pointer;${m.id === img?.id ? 'background:var(--accent-tint)' : ''}" data-pick-img="${esc(m.id)}">
+                    <div style="min-width:0;flex:1">
+                      <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
+                        <strong style="font-size:12px">${esc(m.time)}</strong>
+                        <span class="status-pill ${m.status === 'ok' ? 'ok' : 'err'}">${m.status === 'ok' ? '✓ 已读' : '▲ 待框选'}</span>
+                      </div>
+                      <small style="color:var(--label-2);display:block">${esc(m.source)}</small>
+                      ${m.dps != null ? `<small class="num" style="color:var(--accent-text)">${fmtNum(m.damage)} · ${fmtNum(m.dps)}/s</small>` : ''}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <div>
+              ${img ? `
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+                  <span style="font-weight:600">${esc(img.source)} <small class="num" style="color:var(--label-2);font-weight:400">${img.width}×${img.height} · ${img.mb} MB</small></span>
+                  <div style="display:flex;gap:6px">
+                    <button type="button" class="btn btn--sm ${state.ocrSelecting ? 'btn--prominent' : 'btn--tinted'}" id="ocrCropBtn">${state.ocrSelecting ? '框选中（拖动下方画面）' : '框选识别'}</button>
+                    <button type="button" class="btn btn--sm" id="ocrFullBtn">整图识别</button>
+                  </div>
+                </div>
+
+                <div class="kpi-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:12px">
+                  <div class="kpi-card">
+                    <small>总伤害</small>
+                    <strong style="color:var(--green-text)">${fmtNum(img.damage)}</strong>
+                  </div>
+                  <div class="kpi-card">
+                    <small>秒伤 (DPS)</small>
+                    <strong style="color:var(--accent-text)">${fmtNum(img.dps)}</strong>
+                  </div>
+                </div>
+
+                <div class="ocr-stage ${state.ocrSelecting ? 'selecting' : ''}" id="ocrStage">
+                  <svg viewBox="0 0 800 420" width="100%" style="display:block;background:linear-gradient(135deg,#181d28,#262d3d)" aria-label="游戏结算界面模拟截图">
+                    <rect x="44" y="42" width="712" height="336" rx="14" fill="rgba(16,18,24,0.82)" stroke="rgba(255,255,255,0.16)"/>
+                    <text x="80" y="92" fill="#9fb0c7" font-size="18" font-family="sans-serif">燕云十六声 · 试炼木桩伤害结算</text>
+                    <text x="80" y="156" fill="#cfd9e8" font-size="16" font-family="sans-serif">累计总伤害</text>
+                    <text x="80" y="206" fill="#4ee072" font-size="42" font-weight="700" font-family="monospace">${img.damage != null ? fmtNum(img.damage) : '1,918,500'}</text>
+                    <text x="380" y="156" fill="#cfd9e8" font-size="16" font-family="sans-serif">平均秒伤 (DPS)</text>
+                    <text x="380" y="206" fill="#4aa3ff" font-size="42" font-weight="700" font-family="monospace">${img.dps != null ? fmtNum(img.dps) : '47,962'}</text>
+                    <line x1="80" y1="242" x2="720" y2="242" stroke="rgba(255,255,255,0.12)"/>
+                    <text x="80" y="284" fill="#9fb0c7" font-size="15" font-family="monospace">会心率 58.2%   |   会意率 19.4%   |   历时 40.00 s</text>
+                    <text x="80" y="324" fill="#9fb0c7" font-size="14" font-family="sans-serif">提示：点击上方「框选识别」后在此画面拖动框选任意数字区即可更新 OCR 读数</text>
+                  </svg>
+                  ${img.region ? `<div class="ocr-region" id="ocrRegionBox" style="left:${img.region.x}%;top:${img.region.y}%;width:${img.region.w}%;height:${img.region.h}%"></div>` : ''}
+                </div>
+                <details class="group-card group-card-pad" style="margin-top:12px">
+                  <summary style="cursor:pointer;font-weight:600">识别原文</summary>
+                  <pre class="mono" style="margin:8px 0 0;white-space:pre-wrap;color:var(--label-2)">${esc(img.rawText)}</pre>
+                </details>
+              ` : ''}
+            </div>
+          </div>
+        ` : `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+            <span style="color:var(--label-2)">已纳入有效轮次自动剔除手动标记异常样本</span>
+            <button type="button" class="btn btn--sm btn--tinted" id="exportCsvBtn">导出 CSV 报表</button>
+          </div>
+
+          <div class="kpi-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:16px">
+            ${statsA ? `
+              <div class="kpi-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                  <strong>A 组 · 基准统计</strong>
+                  <span class="status-pill neutral">有效 ${statsA.n} 轮</span>
+                </div>
+                <div class="form-grid-3">
+                  <div><small>平均秒伤</small><strong style="font-size:22px">${fmtNum(statsA.mean)}</strong></div>
+                  <div><small>中位秒伤</small><strong style="font-size:22px">${fmtNum(statsA.median)}</strong></div>
+                  <div><small>区间</small><code style="font-size:12px">${fmtNum(statsA.min)}–${fmtNum(statsA.max)}</code></div>
+                </div>
+              </div>
+            ` : ''}
+            ${statsB ? `
+              <div class="kpi-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                  <strong>B 组 · 对照统计</strong>
+                  <div style="display:flex;gap:6px">
+                    ${diffPct != null ? `<span class="status-pill ${Number(diffPct) >= 0 ? 'ok' : 'err'}">↑ 较 A ${Number(diffPct) >= 0 ? '+' : ''}${diffPct}%</span>` : ''}
+                    <span class="status-pill neutral">有效 ${statsB.n} 轮</span>
+                  </div>
+                </div>
+                <div class="form-grid-3">
+                  <div><small>平均秒伤</small><strong style="font-size:22px;color:var(--accent-text)">${fmtNum(statsB.mean)}</strong></div>
+                  <div><small>中位秒伤</small><strong style="font-size:22px">${fmtNum(statsB.median)}</strong></div>
+                  <div><small>区间</small><code style="font-size:12px">${fmtNum(statsB.min)}–${fmtNum(statsB.max)}</code></div>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <p class="group-header">打桩历史与微秒调度误差</p>
+          <div class="apple-table-wrap">
+            <table class="apple-table">
+              <thead><tr><th>时间</th><th>组别 / 轮次</th><th>方案与装备</th><th>总伤</th><th>秒伤</th><th>调度误差 (P50/P95/Max/Drift)</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                ${state.runs.map(r => `
+                  <tr>
+                    <td class="num">${esc(r.time)}</td>
+                    <td><span class="status-pill info">${esc(r.group)} · #${r.round}</span></td>
+                    <td><strong>${esc(r.project)}</strong><br><small style="color:var(--label-2)">${esc(r.gear)}</small></td>
+                    <td class="num">${fmtNum(r.damage)}</td>
+                    <td class="num" style="font-weight:700;color:var(--accent-text)">${fmtNum(r.dps)}</td>
+                    <td class="num">${r.p50} / ${r.p95} / ${r.max} / ${r.drift} µs</td>
+                    <td><span class="status-pill ${r.exclusion ? 'err' : 'ok'}">${r.exclusion ? '✕ ' + esc(r.exclusion) : '✓ 已纳入'}</span></td>
+                    <td>
+                      <div style="display:flex;gap:4px">
+                        <button type="button" class="btn btn--sm" data-edit-run="${esc(r.id)}">修正</button>
+                        <button type="button" class="btn btn--sm btn--icon" aria-label="删除轮次" data-del-run="${esc(r.id)}">✕</button>
+                      </div>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+
+    host.querySelectorAll('[data-res-tab]').forEach(b => b.onclick = () => { state.resultsTab = b.dataset.resTab; renderResultsView(host); });
+    host.querySelectorAll('[data-pick-img]').forEach(r => r.onclick = () => { state.imageId = r.dataset.pickImg; state.ocrSelecting = false; renderResultsView(host); });
+    if ($('#ocrCropBtn')) $('#ocrCropBtn').onclick = () => { state.ocrSelecting = !state.ocrSelecting; renderResultsView(host); };
+    if ($('#ocrFullBtn')) $('#ocrFullBtn').onclick = () => {
+      img.status = 'ok'; img.damage = 1918500; img.dps = 47962; img.rawText = '总伤害 1,918,500  每秒伤害 47,962  历时 40.00s';
+      renderResultsView(host); showToast('整图 OCR 识别完成');
+    };
+    if ($('#ocrStage')) {
+      const stage = $('#ocrStage');
+      let dragStart = null;
+      stage.onpointerdown = e => {
+        if (!state.ocrSelecting) return;
+        const rect = stage.getBoundingClientRect();
+        dragStart = { x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 };
+        stage.setPointerCapture(e.pointerId);
+      };
+      stage.onpointermove = e => {
+        if (!dragStart) return;
+        const rect = stage.getBoundingClientRect();
+        const cx = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        const cy = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        img.region = { x: Math.min(dragStart.x, cx), y: Math.min(dragStart.y, cy), w: Math.abs(cx - dragStart.x), h: Math.abs(cy - dragStart.y) };
+        let box = $('#ocrRegionBox');
+        if (!box) { box = document.createElement('div'); box.id = 'ocrRegionBox'; box.className = 'ocr-region'; stage.appendChild(box); }
+        box.style.left = img.region.x + '%'; box.style.top = img.region.y + '%';
+        box.style.width = img.region.w + '%'; box.style.height = img.region.h + '%';
+      };
+      stage.onpointerup = () => {
+        if (!dragStart) return;
+        dragStart = null;
+        state.ocrSelecting = false;
+        img.status = 'ok'; img.damage = 1918500; img.dps = 47962; img.rawText = '框选区域识别：总伤害 1,918,500  每秒伤害 47,962';
+        renderResultsView(host);
+        showToast('已完成框选区域 OCR 识别');
+      };
+    }
+    if ($('#exportCsvBtn')) $('#exportCsvBtn').onclick = () => showToast('已生成 CSV 报表：yysls-runs-2026-12-13.csv');
+    host.querySelectorAll('[data-edit-run]').forEach(b => b.onclick = () => openSettlementSheet(b.dataset.editRun));
+    host.querySelectorAll('[data-del-run]').forEach(b => b.onclick = () => {
+      const target = state.runs.find(x => x.id === b.dataset.delRun);
+      openConfirmDialog('删除打桩轮次', `确定删除「${target?.project} (${target?.group} #${target?.round})」的测试记录吗？`, () => {
+        state.runs = state.runs.filter(x => x.id !== target.id);
+        renderAll();
+        showToast('已删除打桩轮次');
+      });
+    });
+  }
+
+  /* ==================== View 5: Keymap & Build Configuration ==================== */
+  function renderKeysView(host) {
+    const proj = getProject();
+    const actions = Object.keys(proj.keymap.bindings);
+
+    host.innerHTML = `
+      <div class="section-scroll">
+        <div class="page-header-row">
+          <div>
+            <h1>键位与流派配置</h1>
+            <p>配置游戏动作映射、双武学招式别名与全局 F 键控制热键</p>
+          </div>
+        </div>
+
+        <div class="split-even">
+          <div>
+            <p class="group-header">动作键位</p>
+            <section class="group-card group-card-pad" style="margin-bottom:14px">
+              <div class="segmented" style="display:flex;width:100%;margin-bottom:12px" role="group" aria-label="内置键位方案">
+                ${['惯用键鼠', '动作模式'].map(p => `<button type="button" style="flex:1" data-km-preset="${p}" aria-pressed="${state.keymapPreset === p}">${p}</button>`).join('')}
+              </div>
+              <div class="field-block">
+                <label for="kmNameInput">键位方案名称</label>
+                <input class="field" id="kmNameInput" value="${esc(proj.keymap.name)}">
+              </div>
+            </section>
+
+            <div class="group-card">
+              ${actions.slice(0, 14).map(act => `
+                <div class="list-row">
+                  <strong style="min-width:96px">${esc(COMMON_ACTIONS[act] || act)}</strong>
+                  <span class="keycap">${esc(chordStr(proj.keymap.bindings[act]))}</span>
+                  <button type="button" class="btn btn--sm btn--tinted" data-capture-act="${esc(act)}">采键</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
+            <p class="group-header">流派与双武学</p>
+            <section class="group-card group-card-pad">
+              <div class="form-grid-2" style="margin-bottom:12px">
+                <div class="field-block"><label>流派名称</label><input class="field" id="cfgBuildName" value="${esc(proj.build.name)}"></div>
+                <div class="field-block">
+                  <label>起始武器</label>
+                  <select class="apple-select" id="cfgStartWeapon">
+                    ${proj.build.weapons.map((w, i) => `<option value="${i}" ${proj.rotation.starting_weapon === i ? 'selected' : ''}>${esc(w)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field-block"><label>游戏客户端版本</label><input class="field" value="${esc(proj.game_version)}"></div>
+                <div class="field-block">
+                  <label>校准状态</label>
+                  <select class="apple-select" id="cfgCalib">
+                    <option ${proj.rotation.calibration === '已实机标定' ? 'selected' : ''}>已实机标定</option>
+                    <option ${proj.rotation.calibration === '待实机标定' ? 'selected' : ''}>待实机标定</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-grid-2">
+                ${proj.build.weapons.map((w, i) => `
+                  <div class="field-block">
+                    <label>武学 ${i + 1}</label>
+                    <input class="field" data-cfg-weapon="${i}" value="${esc(w)}">
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <p class="group-header">全局控制热键</p>
+            <section class="group-card">
+              ${[
+                ['record', '录制开关 F 键'],
+                ['stop', '停止录制 F 键'],
+                ['test_start', '启动打桩 F 键'],
+                ['test_stop', '停止打桩 F 键'],
+              ].map(([k, lbl]) => `
+                <div class="list-row">
+                  <span>${lbl}</span>
+                  <div class="num-box"><span>F</span><input type="number" min="1" max="24" data-ctrl-key="${k}" aria-label="${lbl}" value="${state.controls[k]}"></div>
+                </div>
+              `).join('')}
+            </section>
+          </div>
+        </div>
+      </div>
+    `;
+
+    host.querySelectorAll('[data-km-preset]').forEach(b => b.onclick = () => {
+      state.keymapPreset = b.dataset.kmPreset;
+      proj.keymap.name = b.dataset.kmPreset;
+      renderKeysView(host);
+      showToast(`已切换键位预设「${b.dataset.kmPreset}」`);
+    });
+    $('#kmNameInput').onchange = e => { proj.keymap.name = e.target.value; };
+    host.querySelectorAll('[data-capture-act]').forEach(b => b.onclick = () => openKeyCaptureSheet(b.dataset.captureAct));
+    $('#cfgBuildName').onchange = e => { proj.build.name = e.target.value; renderChrome(); };
+    $('#cfgStartWeapon').onchange = e => { proj.rotation.starting_weapon = Number(e.target.value); renderChrome(); };
+    $('#cfgCalib').onchange = e => { proj.rotation.calibration = e.target.value; };
+    host.querySelectorAll('[data-cfg-weapon]').forEach(inp => inp.onchange = e => {
+      proj.build.weapons[Number(inp.dataset.cfgWeapon)] = e.target.value;
+      renderChrome();
+    });
+    host.querySelectorAll('[data-ctrl-key]').forEach(inp => inp.onchange = e => {
+      state.controls[inp.dataset.ctrlKey] = Math.max(1, Math.min(24, Number(e.target.value) || 8));
+      renderTelemetry();
+    });
+  }
+
+  /* ==================== Popovers & Modal Sheets ==================== */
+  function closePopovers() { $('#popoverHost').innerHTML = ''; }
+
+  function positionPopover(panel, anchorEl) {
+    const r = anchorEl.getBoundingClientRect();
+    const w = panel.offsetWidth || 250;
+    const h = panel.offsetHeight || 260;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left));
+    const top = r.bottom + h + 8 > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6;
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+  }
+
+  function openDocumentMenu(anchorEl) {
+    const host = $('#popoverHost');
+    const proj = getProject();
+    host.innerHTML = `
+      <div class="popover-panel glass-strong" role="menu" aria-label="方案文档菜单">
+        <button type="button" class="menu-item" data-doc-act="new">新建空轴…</button>
+        <button type="button" class="menu-item" data-doc-act="rename">重命名…</button>
+        <button type="button" class="menu-item" data-doc-act="copy">另存为副本…</button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item" data-doc-act="export">导出方案 JSON</button>
+        <div class="menu-sep"></div>
+        <button type="button" class="menu-item danger" data-doc-act="delete">删除当前方案…</button>
+      </div>
+    `;
+    const panel = host.firstElementChild;
+    positionPopover(panel, anchorEl);
+    panel.querySelectorAll('[data-doc-act]').forEach(b => b.onclick = () => {
+      closePopovers();
+      const act = b.dataset.docAct;
+      if (act === 'export') { showToast(`已导出「${proj.name}.json」`); return; }
+      if (act === 'delete') {
+        if (state.projects.length <= 1) { showToast('至少保留一个方案', true); return; }
+        openConfirmDialog('删除当前方案', `确定永久删除方案「${proj.name}」吗？`, () => {
+          state.projects = state.projects.filter(p => p.id !== proj.id);
+          state.projectId = state.projects[0].id;
+          renderAll();
+          showToast('已删除方案');
+        });
+        return;
+      }
+      const titles = { new: '新建空轴', rename: '重命名方案', copy: '另存为副本' };
+      const init = act === 'copy' ? `${proj.name} · 副本` : act === 'new' ? `${proj.build.name} · 新轴` : proj.name;
+      openPromptSheet(titles[act], '方案名称', init, val => {
+        if (act === 'rename') proj.name = val;
+        else {
+          const clone = structuredClone(proj);
+          clone.id = `proj-${Date.now().toString(36)}`;
+          clone.name = val;
+          if (act === 'new') clone.rotation.nodes = [
+            { id: 'start', kind: 'start', label: '开始', start_us: 0, duration_us: 0 },
+            { id: 'end', kind: 'end', label: '结束', start_us: 1000000, duration_us: 0 }
+          ];
+          state.projects.unshift(clone);
+          state.projectId = clone.id;
+          state.selected = [];
+        }
+        renderAll();
+        showToast(`已完成：${val}`);
+      });
+    });
+  }
+
+  function openDirectionPopover(anchorEl, stepId) {
+    const proj = getProject();
+    const nodes = proj.rotation.nodes;
+    const idx = nodes.findIndex(n => n.id === stepId);
+    if (idx === -1) return;
+    const step = nodes[idx];
+    const curKey = [...(step.direction || [])].sort().join('+');
+    const host = $('#popoverHost');
+    host.innerHTML = `
+      <div class="popover-panel glass-strong" role="dialog" aria-label="8向同时方向盘">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 4px 8px">
+          <strong style="font-size:12px">同时方向（支持斜向）</strong>
+          <button type="button" class="btn btn--sm btn--icon" id="closePopBtn" aria-label="关闭">✕</button>
+        </div>
+        <div class="dir-grid">
+          ${DIRECTION_CELLS.map(c => {
+            const ck = [...c.actions].sort().join('+');
+            const on = curKey === ck && (c.actions.length > 0 || !curKey);
+            return `<button type="button" class="dir-cell ${on ? 'on' : ''}" data-pop-dir-pick="${c.id}"><strong>${c.arrow}</strong><small>${c.keys}</small></button>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+    positionPopover(host.firstElementChild, anchorEl);
+    $('#closePopBtn').onclick = closePopovers;
+    host.querySelectorAll('[data-pop-dir-pick]').forEach(b => b.onclick = () => {
+      const cell = DIRECTION_CELLS.find(c => c.id === b.dataset.popDirPick);
+      const next = structuredClone(nodes);
+      next[idx].direction = cell.actions;
+      next[idx].dir_lead_us = cell.actions.length ? 20000 : undefined;
+      closePopovers();
+      commitNodes(next);
+    });
+  }
+
+  function openRapidPopover(anchorEl, stepId) {
+    const proj = getProject();
+    const nodes = proj.rotation.nodes;
+    const idx = nodes.findIndex(n => n.id === stepId);
+    if (idx === -1) return;
+    const step = nodes[idx];
+    const rt = step.rapid_tap || null;
+    const host = $('#popoverHost');
+    host.innerHTML = `
+      <div class="popover-panel glass-strong" role="dialog" aria-label="窗口速点容错">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 4px 8px">
+          <strong style="font-size:12px">窗口速点容错</strong>
+          <button type="button" class="btn btn--sm btn--icon" id="closePopBtn" aria-label="关闭">✕</button>
+        </div>
+        <div class="segmented" style="display:flex;width:100%;margin-bottom:8px">
+          <button type="button" style="flex:1" data-prt="off" aria-pressed="${!rt}">单次按住</button>
+          <button type="button" style="flex:1" data-prt="on" aria-pressed="${!!rt}">窗口速点</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">
+          ${RAPID_PRESETS.map(pr => `<button type="button" class="btn btn--sm ${rt && rt.interval_us === pr.interval_us ? 'btn--tinted' : ''}" data-prt-p="${pr.id}">${pr.name} ${pr.interval_us / 1000}ms</button>`).join('')}
+        </div>
+      </div>
+    `;
+    positionPopover(host.firstElementChild, anchorEl);
+    $('#closePopBtn').onclick = closePopovers;
+    host.querySelectorAll('[data-prt]').forEach(b => b.onclick = () => {
+      const next = structuredClone(nodes);
+      next[idx].rapid_tap = b.dataset.prt === 'on' ? { interval_us: 45000, hold_us: 20000 } : undefined;
+      closePopovers();
+      commitNodes(next);
+    });
+    host.querySelectorAll('[data-prt-p]').forEach(b => b.onclick = () => {
+      const pr = RAPID_PRESETS.find(x => x.id === b.dataset.prtP);
+      const next = structuredClone(nodes);
+      next[idx].rapid_tap = { interval_us: pr.interval_us, hold_us: pr.hold_us };
+      closePopovers();
+      commitNodes(next);
+    });
+  }
+
+  function closeSheet() { $('#sheetHost').innerHTML = ''; }
+
+  function openPromptSheet(title, label, initialValue, onConfirm) {
+    const host = $('#sheetHost');
+    host.innerHTML = `
+      <div class="sheet-backdrop" role="presentation">
+        <div class="sheet-dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+          <h2 style="margin:0 0 12px;font-size:18px">${esc(title)}</h2>
+          <div class="field-block" style="margin-bottom:16px">
+            <label for="promptInp">${esc(label)}</label>
+            <input class="field" id="promptInp" value="${esc(initialValue)}">
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="btn" id="sheetCancel">取消</button>
+            <button type="button" class="btn btn--prominent" id="sheetConfirm">确定</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const inp = $('#promptInp'); inp.focus(); inp.select();
+    $('#sheetCancel').onclick = closeSheet;
+    $('#sheetConfirm').onclick = () => { const v = inp.value.trim(); if (v) { closeSheet(); onConfirm(v); } };
+  }
+
+  function openConfirmDialog(title, msg, onConfirm) {
+    const host = $('#sheetHost');
+    host.innerHTML = `
+      <div class="sheet-backdrop" role="presentation">
+        <div class="sheet-dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}" style="max-width:400px">
+          <h2 style="margin:0 0 8px;font-size:17px">${esc(title)}</h2>
+          <p style="margin:0 0 18px;color:var(--label-2);line-height:1.45">${esc(msg)}</p>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="btn" id="sheetCancel">取消</button>
+            <button type="button" class="btn btn--destructive" id="sheetDelete">删除</button>
+          </div>
+        </div>
+      </div>
+    `;
+    $('#sheetCancel').focus();
+    $('#sheetCancel').onclick = closeSheet;
+    $('#sheetDelete').onclick = () => { closeSheet(); onConfirm(); };
+  }
+
+  function openSettlementSheet(runId) {
+    const run = state.runs.find(r => r.id === runId);
+    if (!run) return;
+    const host = $('#sheetHost');
+    host.innerHTML = `
+      <div class="sheet-backdrop" role="presentation">
+        <div class="sheet-dialog" role="dialog" aria-modal="true" aria-label="修正结算读数">
+          <h2 style="margin:0 0 14px;font-size:18px">修正结算读数 · ${esc(run.group)} #${run.round}</h2>
+          <div class="form-grid-2" style="margin-bottom:12px">
+            <div class="field-block"><label for="setDmg">总伤害</label><div class="num-box" style="width:100%"><input id="setDmg" type="number" style="flex:1" value="${run.damage}"></div></div>
+            <div class="field-block"><label for="setDps">秒伤 (DPS)</label><div class="num-box" style="width:100%"><input id="setDps" type="number" style="flex:1" value="${run.dps}"></div></div>
+          </div>
+          <div class="field-block" style="margin-bottom:16px">
+            <label for="setExcl">手动排除原因（留空则纳入统计）</label>
+            <input class="field" id="setExcl" value="${esc(run.exclusion)}">
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="btn" id="sheetCancel">取消</button>
+            <button type="button" class="btn btn--prominent" id="sheetSave">保存结算</button>
+          </div>
+        </div>
+      </div>
+    `;
+    $('#sheetCancel').onclick = closeSheet;
+    $('#sheetSave').onclick = () => {
+      run.damage = Number($('#setDmg').value) || 0;
+      run.dps = Number($('#setDps').value) || 0;
+      run.exclusion = $('#setExcl').value.trim();
+      closeSheet();
+      renderResultsView($('#mainView'));
+      showToast('结算读数已更新');
+    };
+  }
+
+  function openKeyCaptureSheet(action) {
+    const proj = getProject();
+    let captured = [...(proj.keymap.bindings[action] || [])];
+    const host = $('#sheetHost');
+    host.innerHTML = `
+      <div class="sheet-backdrop" role="presentation">
+        <div class="sheet-dialog" role="dialog" aria-modal="true" aria-label="采集键位">
+          <h2 style="margin:0 0 8px;font-size:18px">采集键位 · ${esc(COMMON_ACTIONS[action] || action)}</h2>
+          <p style="margin:0 0 12px;color:var(--label-2)">在下方区域按下键盘组合键或点击鼠标按键</p>
+          <div id="keyCapZone" tabindex="0" class="num" style="padding:24px;text-align:center;border-radius:14px;background:var(--bg-grouped);border:1.5px dashed var(--accent);font-size:18px;font-weight:700;margin-bottom:14px">
+            ${esc(chordStr(captured) || '等待输入…')}
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="btn" id="capClear">清空</button>
+            <button type="button" class="btn" id="sheetCancel">取消</button>
+            <button type="button" class="btn btn--prominent" id="capApply">应用键位</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const zone = $('#keyCapZone');
+    zone.focus();
+    zone.onkeydown = e => {
+      e.preventDefault();
+      if (e.key === 'Escape') { closeSheet(); return; }
+      const code = e.key === 'Tab' ? 'K9' : e.key === ' ' ? 'K32' : e.key === 'Shift' ? 'K160' : e.key === 'Control' ? 'K162' : `K${e.keyCode}`;
+      if (!captured.includes(code)) captured.push(code);
+      zone.textContent = chordStr(captured);
+    };
+    zone.onpointerdown = e => {
+      e.preventDefault();
+      const map = ['M1', 'M3', 'M2', 'M4', 'M5'];
+      const code = map[e.button];
+      if (code && !captured.includes(code)) captured.push(code);
+      zone.textContent = chordStr(captured);
+    };
+    $('#capClear').onclick = () => { captured = []; zone.textContent = '等待输入…'; zone.focus(); };
+    $('#sheetCancel').onclick = closeSheet;
+    $('#capApply').onclick = () => {
+      if (captured.length) proj.keymap.bindings[action] = captured;
+      closeSheet();
+      renderKeysView($('#mainView'));
+      showToast(`已绑定「${COMMON_ACTIONS[action] || action}」→ ${chordStr(captured)}`);
+    };
+  }
+
+  function openHigAuditSheet() {
+    const host = $('#sheetHost');
+    host.innerHTML = `
+      <div class="sheet-backdrop" role="presentation">
+        <div class="sheet-dialog" role="dialog" aria-modal="true" aria-label="Apple HIG 规范对照说明">
+          <h2 style="margin:0 0 6px;font-size:18px">Apple Design 重构规范对照</h2>
+          <p style="margin:0 0 14px;color:var(--label-2)">本交互稿完全脱离原有冷雾 Bento 体系，遵循 Apple Human Interface Guidelines 重建。</p>
+          <div class="group-card" style="border:0.5px solid var(--hairline);margin-bottom:14px">
+            <div class="list-row"><strong>双层材质纪律</strong><span style="color:var(--label-2);font-size:12px">materials.md › Liquid Glass</span></div>
+            <div class="list-row"><strong>全文本 ≥ 4.5:1 对比度</strong><span class="status-pill ok">✓ 浅/深色已通过</span></div>
+            <div class="list-row"><strong>三段式集成工具栏</strong><span style="color:var(--label-2);font-size:12px">toolbars.md › Item groupings</span></div>
+            <div class="list-row"><strong>单视图最多 1–2 个强调按钮</strong><span style="color:var(--label-2);font-size:12px">buttons.md › Style</span></div>
+            <div class="list-row"><strong>外观切换不放入应用内</strong><span style="color:var(--label-2);font-size:12px">dark-mode.md › Best practices</span></div>
+            <div class="list-row"><strong>&lt;900px 自动切换底部 Tab Bar</strong><span style="color:var(--label-2);font-size:12px">layout.md / tab-bars.md</span></div>
+          </div>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="button" class="btn btn--prominent" id="sheetCancel">完成</button>
+          </div>
+        </div>
+      </div>
+    `;
+    $('#sheetCancel').onclick = closeSheet;
+  }
+
+  /* ==================== Master Render & Global Wiring ==================== */
+  function renderView() {
+    const host = $('#mainView');
+    if (state.page === 'editor') renderEditorView(host);
+    else if (state.page === 'record') renderRecordView(host);
+    else if (state.page === 'test') renderTestView(host);
+    else if (state.page === 'results') renderResultsView(host);
+    else renderKeysView(host);
+  }
+
+  function renderAll() {
+    renderChrome();
+    renderTelemetry();
+    renderView();
+  }
+
+  // Navigation
+  document.querySelectorAll('#sidebarNav .sidebar-item, #mobileTabbar .tab-btn').forEach(btn => {
+    btn.onclick = () => {
+      state.page = btn.dataset.page;
+      closePopovers();
+      renderAll();
+    };
+  });
+
+  $('#toggleSidebarBtn').onclick = () => {
+    state.sidebarVisible = !state.sidebarVisible;
+    $('#splitShell').classList.toggle('sidebar-hidden', !state.sidebarVisible);
+  };
+  $('#presetDisclosureBtn').onclick = () => { state.presetsExpanded = !state.presetsExpanded; renderChrome(); };
+  $('#docMenuBtn').onclick = e => { e.stopPropagation(); openDocumentMenu(e.currentTarget); };
+  $('#targetWindowSelect').onchange = e => { state.targetWindow = e.target.value; renderTelemetry(); };
+  $('#toolbarHudBtn').onclick = () => { state.hud.enabled = !state.hud.enabled; renderTelemetry(); };
+  $('#lcdStopBtn').onclick = () => setTelemetryState('idle');
+  $('#lcdDisarmBtn').onclick = () => setTelemetryState('idle');
+
+  // External Stage Controls
+  document.querySelectorAll('[data-stage-theme]').forEach(btn => btn.onclick = () => {
+    const mode = btn.dataset.stageTheme;
+    document.querySelectorAll('[data-stage-theme]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    if (mode === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', mode);
+  });
+
+  document.querySelectorAll('[data-stage-a11y]').forEach(btn => btn.onclick = () => {
+    const mode = btn.dataset.stageA11y;
+    document.querySelectorAll('[data-stage-a11y]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    document.documentElement.classList.toggle('a11y-reduced-transparency', mode === 'transparency');
+    document.documentElement.classList.toggle('a11y-more-contrast', mode === 'contrast');
+  });
+
+  document.querySelectorAll('[data-stage-viewport]').forEach(btn => btn.onclick = () => {
+    const vp = btn.dataset.stageViewport;
+    document.querySelectorAll('[data-stage-viewport]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    $('#appStage').classList.toggle('viewport-compact', vp === 'compact');
+  });
+
+  document.querySelectorAll('[data-stage-tel]').forEach(btn => btn.onclick = () => setTelemetryState(btn.dataset.stageTel));
+  $('#stageHudBtn').onclick = () => { state.hud.enabled = !state.hud.enabled; renderTelemetry(); };
+  $('#stageHigBtn').onclick = openHigAuditSheet;
+  $('#stageCollapseBtn').onclick = () => {
+    const bar = $('#stageBar');
+    const collapsed = bar.classList.toggle('collapsed');
+    $('#stageCollapseBtn').textContent = collapsed ? '展开控制条' : '收起控制条';
+  };
+
+  // Global Dismiss & Keyboard Shortcuts
+  window.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.popover-panel, #docMenuBtn, [data-pop-dir], [data-pop-rapid]')) closePopovers();
+    if (e.target.classList.contains('sheet-backdrop')) closeSheet();
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closePopovers();
+      closeSheet();
+      if (state.ocrSelecting) { state.ocrSelecting = false; renderResultsView($('#mainView')); }
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+      e.preventDefault();
+      $('#toggleSidebarBtn').click();
+    }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

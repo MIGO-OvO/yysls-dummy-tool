@@ -68,6 +68,8 @@ function App() {
   }, [saves])
   const workspace = { values, edit }
 
+  const [sidebarCollapsed, setSidebarCollapsed] = useSavedState('sidebar-collapsed', false, workspace)
+  const [presetsExpanded, setPresetsExpanded] = useSavedState('sidebar-presets-open', true, workspace)
   const [savedPage, setPage] = useSavedState<Page>('page', 'editor', workspace)
   const page: Page = (['editor', 'record', 'test', 'results', 'keys'] as const).includes(savedPage) ? savedPage : 'editor'
   const [projectId, setProjectId] = useSavedState('project', '', workspace)
@@ -423,6 +425,7 @@ function App() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && project) { e.preventDefault(); guard(saveProject) }
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); setSidebarCollapsed(c => !c) }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
@@ -499,38 +502,80 @@ function App() {
   const savedLabel = status.saving ? '自动保存中…' : status.error ? '保存失败' : keymap || isSavedUserProject ? '已自动保存' : '内置示例'
 
   return <WorkspaceProvider value={workspace}><div className="app">
-    <WindowBar guard={guard} onUpdate={() => setShowUpdate(true)} updateVersion={availableUpdate} />
-    <TelemetryBar
-      telemetry={telemetry}
-      countdownSec={Math.max(0, (countdownEnd - clock) / 1000)}
-      targetUI={targetUI}
-      hud={hud}
-      hotkeyPlayEnabled={hotkeyPlayEnabled}
-      onToggleHud={next => guard(async () => {
-        const applied = await call<HudConfig>('set_hud_config', { config: next, target: target ?? null })
-        setHud(applied)
-      })}
-      onStop={stop}
-      onMark={markPlayIssue}
-      onDisarmRecord={() => guard(async () => { await call('disarm_record'); await refresh() })}
-      onDisarmPlay={() => setHotkeyPlayEnabled(false)}
-      onEnablePlay={() => setHotkeyPlayEnabled(true)}
+    <WindowBar
+      guard={guard}
+      onUpdate={() => setShowUpdate(true)}
+      updateVersion={availableUpdate}
+      sidebarCollapsed={sidebarCollapsed}
+      onToggleSidebar={() => setSidebarCollapsed(c => !c)}
+      telemetry={
+        <TelemetryBar
+          telemetry={telemetry}
+          countdownSec={Math.max(0, (countdownEnd - clock) / 1000)}
+          targetUI={targetUI}
+          hud={hud}
+          hotkeyPlayEnabled={hotkeyPlayEnabled}
+          onToggleHud={next => guard(async () => {
+            const applied = await call<HudConfig>('set_hud_config', { config: next, target: target ?? null })
+            setHud(applied)
+          })}
+          onStop={stop}
+          onMark={markPlayIssue}
+          onDisarmRecord={() => guard(async () => { await call('disarm_record'); await refresh() })}
+          onDisarmPlay={() => setHotkeyPlayEnabled(false)}
+          onEnablePlay={() => setHotkeyPlayEnabled(true)}
+        />
+      }
     />
 
-    <div className="shell-body">
-      <aside className="side-rail" aria-label="工作台导航">
-        {navTabs.map(([key, label, Icon]) => (
+    <div className={`shell-body ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <aside className={`app-sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} aria-label="工作台侧边栏">
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">工作台</div>
+          <nav className="side-rail" aria-label="工作台导航">
+            {navTabs.map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                className={page === key ? 'on' : ''}
+                aria-current={page === key ? 'page' : undefined}
+                onClick={() => setPage(key)}
+              >
+                <span className="rail-icon"><Icon size={17} strokeWidth={1.85} /></span>
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+        <div className="sidebar-section sidebar-presets-wrap">
           <button
-            key={key}
             type="button"
-            className={page === key ? 'on' : ''}
-            aria-current={page === key ? 'page' : undefined}
-            onClick={() => setPage(key)}
+            className="sidebar-section-btn"
+            aria-expanded={presetsExpanded}
+            onClick={() => setPresetsExpanded(v => !v)}
           >
-            <span className="rail-icon"><Icon size={18} strokeWidth={1.9} /></span>
-            <span>{label}</span>
+            <span>流派方案库</span>
+            <span aria-hidden="true">{presetsExpanded ? '▾' : '▸'}</span>
           </button>
-        ))}
+          {presetsExpanded && (
+            <div className="sidebar-presets" role="list" aria-label="快捷切换流派方案">
+              {catalog.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`sidebar-preset-item ${item.id === project.id ? 'active' : ''}`}
+                  onClick={() => chooseProject(item)}
+                >
+                  <div className="preset-row-top">
+                    <b>{item.build.name}</b>
+                    <span>{Math.max(0, item.rotation.nodes.length - 2)}步</span>
+                  </div>
+                  <small>{item.build.weapons.join(' / ')}</small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </aside>
 
       <main className={`workbench page-${page}`}>
@@ -573,7 +618,7 @@ function App() {
             <IconButton label="导出轴方案" onClick={() => guard(async () => {
               await call('validate_project', { project }); await download(project.name + '.json', JSON.stringify(project, null, 2))
             })}><ArrowDownToLine size={15} /></IconButton>
-            <Button accent icon={<Save size={14} />} onClick={() => guard(saveProject)}>保存方案</Button>
+            <Button primary icon={<Save size={14} />} onClick={() => guard(saveProject)}>保存方案</Button>
           </div>
         </div>
 

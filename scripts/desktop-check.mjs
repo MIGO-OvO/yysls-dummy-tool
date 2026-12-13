@@ -230,12 +230,12 @@ try {
       metadata: { currentWindow: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++uid, fn); return uid },
       async invoke(cmd, args = {}) {
-        if (cmd === 'plugin:app|version') return '0.1.9'
+        if (cmd === 'plugin:app|version') return '0.1.13'
         if (cmd === 'check_update') {
           mock.updateChecks = (mock.updateChecks ?? 0) + 1
           const mode = mock.updateMode ?? 'current'
           if (mode === 'error') throw Error('无法连接 GitHub，请检查网络后重试')
-          return mode === 'newer' ? '0.1.10' : null
+          return mode === 'newer' ? '0.1.15' : null
         }
         if (cmd === 'install_update') { mock.installVersion = args.version; return null }
         if (cmd === 'plugin:window|is_maximized') return maximized
@@ -374,6 +374,7 @@ try {
             action: op.action || undefined,
             direction: op.direction?.length ? op.direction : undefined,
             dir_lead_us: op.dir_lead_us,
+            rapid_tap: op.rapid_tap ?? undefined,
             atoms: op.kind === 'combo' ? op.atoms : undefined,
             recorded_chord: op.kind === 'combo' ? op.recorded_chord : undefined,
             next: null,
@@ -510,6 +511,21 @@ try {
   await page.waitForFunction(() => window.__wbqa.projects[0]?.rotation.nodes.find(n => n.id === 'fly')?.direction?.join('+') === 'move_forward+move_left')
   await page.keyboard.press('Escape')
 
+  // Rapid-tap tolerance popover & inspector test on 飞鸿踏雪 (fly)
+  await flyRow.getByRole('button', { name: '设置 飞鸿踏雪 的速点' }).click()
+  const rapidDialog = page.getByRole('dialog', { name: '速点容错设置' })
+  await rapidDialog.waitFor()
+  await rapidDialog.getByRole('button', { name: '窗口速点' }).click()
+  await rapidDialog.getByRole('button', { name: /稳健/ }).click()
+  await rapidDialog.getByRole('button', { name: /拉长窗口至/ }).click()
+  await page.waitForFunction(() => window.__wbqa.projects[0]?.rotation.nodes.find(n => n.id === 'fly')?.duration_us === 200_000)
+  await rapidDialog.getByRole('button', { name: /高频/ }).click()
+  await page.waitForFunction(() => window.__wbqa.projects[0]?.rotation.nodes.find(n => n.id === 'fly')?.rapid_tap?.interval_us === 25_000)
+  await page.screenshot({ path: output + '/editor-rapid-tap.png' })
+  await page.keyboard.press('Escape')
+  await flyRow.click()
+  await page.getByLabel('速点窗口时长', { exact: true }).waitFor()
+
   await page.screenshot({ path: output + '/editor.png' })
 
   // 1040x680 narrow viewport & update dialog
@@ -523,10 +539,10 @@ try {
   const checkUpdate = updateDialog.getByRole('button', { name: '检查更新' })
   await page.waitForFunction(() => window.__wbqa.updateChecks >= 1)
   await updateButton.click()
-  await updateDialog.getByText('当前版本 v0.1.9').waitFor()
+  await updateDialog.getByText('当前版本 v0.1.13').waitFor()
   await page.evaluate(() => { window.__wbqa.updateMode = 'newer' })
   await checkUpdate.click()
-  await updateDialog.getByText('发现 v0.1.10。安装后将重新打开程序。').waitFor()
+  await updateDialog.getByText('发现 v0.1.15。安装后将重新打开程序。').waitFor()
   await page.screenshot({ path: output + '/update-1040.png' })
   await page.keyboard.press('Escape')
   await updateDialog.waitFor({ state: 'hidden' })
@@ -567,7 +583,14 @@ try {
   await page.locator('.batch-float-bar').getByRole('button', { name: '统一增减 (±)' }).click()
   await page.getByLabel('批量时长秒', { exact: true }).fill('0.02')
   await page.locator('.batch-float-bar').getByRole('button', { name: '改时长' }).click()
-  await page.waitForFunction(() => window.__wbqa.projects[0]?.rotation.nodes.find(n => n.id === 'fly')?.duration_us === 80_000)
+  await page.waitForFunction(() => window.__wbqa.projects[0]?.rotation.nodes.find(n => n.id === 'fly')?.duration_us === 220_000)
+  await page.locator('.batch-float-bar').getByRole('button', { name: '批量设置速点' }).click()
+  const batchRapidDialog = page.getByRole('dialog', { name: '速点容错设置' })
+  await batchRapidDialog.waitFor()
+  await batchRapidDialog.getByRole('button', { name: '窗口速点' }).click()
+  await batchRapidDialog.getByRole('button', { name: /稳健/ }).click()
+  await page.waitForFunction(() => window.__wbqa.projects[0]?.rotation.nodes.find(n => n.id === 'slash')?.rapid_tap?.interval_us === 60_000)
+  await page.keyboard.press('Escape')
 
   // Test multi-select interval gaps & batch set
   await page.locator('[data-gap-index="0"]').click()
@@ -648,9 +671,11 @@ try {
   await page.getByText('录制精修已保存').waitFor()
   await page.screenshot({ path: output + '/recording.png' })
 
+  await recPage.getByRole('button', { name: '转为速点窗口' }).click()
   await recPage.getByRole('button', { name: '生成可编辑轴' }).click()
   await page.locator('[data-testid="sequence-table"]').waitFor()
   await page.locator('[data-step-id="recorded-wheel"]').waitFor()
+  await page.locator('[data-step-id="op-special-mash"]').getByText(/速点 ×/).waitFor()
 
   // Test 打桩测试 page: no mandatory ready checkboxes, always auto-armed F10, pause/resume persists
   await rail.getByRole('button', { name: '打桩测试' }).click()
@@ -722,7 +747,7 @@ try {
   await page.screenshot({ path: output + '/workspace-long-axis.png' })
 
   assert.deepEqual(errors, [])
-  console.log('Headless Edge UI passed: Obsidian Blade 5-view shell, single-column spine table + drag reorder + batch set/delta, 8-way direction pad, 3-mode recording + mash collapse + edits, telemetry bar + HUD window, stats + CSV export.')
+  console.log('Headless Edge UI passed: Apple Design Liquid Glass 5-view shell, single-column spine table + rapid-tap tolerance + combo groups + F7 issue markers + multi-dimensional stats + 1440x860 & 1040x680 layout.')
 } finally {
   await browser?.close()
   server.kill()

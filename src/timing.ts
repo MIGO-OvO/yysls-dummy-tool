@@ -1,10 +1,91 @@
-import type { Atom, AxisIssue, GroupColor, Keymap, Kind, Point, Project, Step, StepGroup } from './types'
+import type { Atom, AxisIssue, GroupColor, Keymap, Kind, Point, Project, RapidTap, Step, StepGroup } from './types'
 import { keyLabel, normalizeDirection } from './keys'
 
 export const DEFAULT_PRESS_US = 50_000
 export const DEFAULT_GAP_US = 800_000
 export const GROUP_COLORS: GroupColor[] = ['azure', 'matcha', 'iris', 'amber', 'coral', 'teal']
 export const maximumUs = 3_600_000_000
+export const MIN_RAPID_HOLD_US = 1_000
+export const MIN_RAPID_INTERVAL_US = 5_000
+export const MAX_RAPID_INTERVAL_US = 1_000_000
+export const DEFAULT_RAPID_TAP: RapidTap = { interval_us: 40_000, hold_us: 20_000 }
+export const RAPID_TAP_PRESETS: readonly { id: string; name: string; interval_us: number; hold_us: number }[] = [
+  { id: 'steady', name: '稳健', interval_us: 60_000, hold_us: 25_000 },
+  { id: 'standard', name: '标准', interval_us: 40_000, hold_us: 20_000 },
+  { id: 'fast', name: '高频', interval_us: 25_000, hold_us: 12_000 },
+]
+
+export function isValidRapidTap(cfg?: RapidTap | null): cfg is RapidTap {
+  return Boolean(
+    cfg
+    && Number.isSafeInteger(cfg.interval_us)
+    && Number.isSafeInteger(cfg.hold_us)
+    && cfg.hold_us >= MIN_RAPID_HOLD_US
+    && cfg.interval_us >= MIN_RAPID_INTERVAL_US
+    && cfg.interval_us <= MAX_RAPID_INTERVAL_US
+    && cfg.hold_us <= cfg.interval_us - MIN_RAPID_HOLD_US,
+  )
+}
+
+export function supportsRapidTap(node: Pick<Step, 'kind' | 'action' | 'literal_input' | 'atoms' | 'recorded_chord'>, keymap?: Keymap): boolean {
+  if (node.kind === 'action') {
+    const trigger = node.action ? keymap?.bindings[node.action]?.at(-1) : undefined
+    return !trigger?.startsWith('Wheel')
+  }
+  if (node.kind === 'combo') {
+    if (node.literal_input) return false
+    const atoms = node.atoms ?? []
+    if (atoms.length !== 2 || atoms[0].op !== 'down' || atoms[1].op !== 'up' || atoms[0].code !== atoms[1].code) {
+      return false
+    }
+    const trigger = node.recorded_chord?.length && node.action ? keymap?.bindings[node.action]?.at(-1) : undefined
+    return !trigger?.startsWith('Wheel')
+  }
+  return false
+}
+
+export function rapidTapCount(durationUs: number, cfg: RapidTap): number {
+  if (!isValidRapidTap(cfg)) return 0
+  if (durationUs <= cfg.hold_us) return 1
+  const minTail = Math.max(Math.floor(cfg.hold_us / 2), MIN_RAPID_HOLD_US)
+  const k = Math.floor((durationUs - 1) / cfg.interval_us)
+  return k > 0 && durationUs - k * cfg.interval_us < minTail ? k : k + 1
+}
+
+export function rapidTapSchedule(startUs: number, durationUs: number, cfg: RapidTap): [number, number][] {
+  if (!isValidRapidTap(cfg)) return []
+  const end = startUs + durationUs
+  if (durationUs <= cfg.hold_us) return [[startUs, end]]
+  const minTail = Math.max(Math.floor(cfg.hold_us / 2), MIN_RAPID_HOLD_US)
+  const taps: [number, number][] = []
+  let cursor = startUs
+  while (cursor < end) {
+    if (taps.length > 0 && end - cursor < minTail) break
+    taps.push([cursor, Math.min(cursor + cfg.hold_us, end)])
+    cursor += cfg.interval_us
+  }
+  return taps
+}
+
+export function rapidTapRateHz(cfg: RapidTap): number {
+  return Math.round(1_000_000 / Math.max(1, cfg.interval_us))
+}
+
+export function estimateMashRapidTap(burst: { start_us: number; duration_us: number }[]): RapidTap {
+  if (burst.length < 2) return { ...DEFAULT_RAPID_TAP }
+  const gaps: number[] = []
+  for (let i = 1; i < burst.length; i++) {
+    const gap = burst[i].start_us - burst[i - 1].start_us
+    if (gap > 0) gaps.push(gap)
+  }
+  const sortedGaps = [...gaps].sort((a, b) => a - b)
+  const sortedDurs = burst.map(t => t.duration_us).filter(d => d > 0).sort((a, b) => a - b)
+  const rawInterval = sortedGaps.length ? sortedGaps[Math.floor(sortedGaps.length / 2)] : DEFAULT_RAPID_TAP.interval_us
+  const interval_us = Math.min(MAX_RAPID_INTERVAL_US, Math.max(MIN_RAPID_INTERVAL_US, Math.round(rawInterval / 1000) * 1000))
+  const rawHold = sortedDurs.length ? sortedDurs[Math.floor(sortedDurs.length / 2)] : Math.round(interval_us / 2)
+  const hold_us = Math.min(interval_us - MIN_RAPID_HOLD_US, Math.max(MIN_RAPID_HOLD_US, Math.round(rawHold / 1000) * 1000))
+  return { interval_us, hold_us }
+}
 export const ms = (value: number) => value / 1000
 export const us = (value: string | number) => Math.round(Number(value) * 1000)
 export const fromSeconds = (value: string | number) => Math.round(Number(value) * 1_000_000)
@@ -122,7 +203,7 @@ export function setAtoms(nodes: Step[], i: number, atoms: Atom[], mode: Mode) {
   const node = nodes[i]
   return replaceStep(nodes, i, {
     ...node, kind: 'combo', start_us: node.start_us + min, duration_us: max - min,
-    action: undefined, recorded_chord: undefined, literal_input: true,
+    action: undefined, recorded_chord: undefined, literal_input: true, rapid_tap: undefined,
     atoms: atoms.map(a => ({ ...a, at_us: a.at_us - min })),
   }, mode)
 }
@@ -138,6 +219,7 @@ export function duplicate(nodes: Step[]): Step[] {
   return link(nodes.map(n => ({
     ...n, id: id(), body: n.body ? duplicate(n.body) : undefined,
     atoms: n.atoms?.map(a => ({ ...a })),
+    rapid_tap: n.rapid_tap ? { ...n.rapid_tap } : undefined,
   })))
 }
 export function insert(nodes: Step[], selected: string | undefined, fragment: Step[]): Step[] {
@@ -341,6 +423,7 @@ export interface RowBatchPatch {
   animation?: { op: 'set' | 'delta'; us: number }
   direction?: string[]
   dirLeadUs?: number
+  rapidTap?: RapidTap | null
 }
 
 export function batchEditRows(
@@ -387,6 +470,16 @@ export function batchEditRows(
       }
       next = next.map((n, idx) => idx === i ? { ...n, dir_lead_us: patch.dirLeadUs } : n)
       edited = true
+    }
+
+    if (patch.rapidTap !== undefined) {
+      if (patch.rapidTap !== null && !isValidRapidTap(patch.rapidTap)) {
+        throw Error('速点周期需在 5–1000 ms，单次按住需 ≥ 1 ms 且保留 ≥ 1 ms 抬起间隔')
+      }
+      if (patch.rapidTap === null ? next[i].rapid_tap != null || supportsRapidTap(next[i], keymap) : supportsRapidTap(next[i], keymap)) {
+        next = next.map((n, idx) => idx === i ? { ...n, rapid_tap: patch.rapidTap ? { ...patch.rapidTap } : undefined } : n)
+        edited = true
+      }
     }
   }
 
@@ -512,6 +605,67 @@ export function diagnoseAxis(project: Project): AxisIssue[] {
       }
     }
   }
+
+  const checkRapidTap = (stepList: Step[], parentId?: string) => {
+    for (const n of stepList) {
+      if (n.kind === 'loop' && n.body?.length) {
+        checkRapidTap(n.body, n.id)
+      }
+      if (!n.rapid_tap) continue
+      const targetStepId = parentId ?? n.id
+      if (!isValidRapidTap(n.rapid_tap)) {
+        issues.push({
+          id: `rapid-invalid-${n.id}`,
+          severity: 'error',
+          title: `速点参数无效 (${n.label})`,
+          detail: `「${n.label}」的速点周期需在 5–1000 ms，单次按下需 ≥ 1 ms 且比周期至少短 1 ms。`,
+          stepId: targetStepId,
+        })
+        continue
+      }
+      const trigger = n.action ? bindings[n.action]?.at(-1) : undefined
+      if (trigger?.startsWith('Wheel')) {
+        issues.push({
+          id: `rapid-wheel-${n.id}`,
+          severity: 'error',
+          title: `滚轮绑定不支持速点 (${n.label})`,
+          detail: `「${n.label}」绑定在滚轮上，无法展开为按下/抬起速点序列，请关闭速点或更换键位。`,
+          stepId: targetStepId,
+        })
+        continue
+      }
+      if (!supportsRapidTap(n, project.keymap)) {
+        issues.push({
+          id: `rapid-unsupported-${n.id}`,
+          severity: 'error',
+          title: `节点类型不支持速点 (${n.label})`,
+          detail: `「${n.label}」为自定义或不可拆分的节点，请关闭速点。`,
+          stepId: targetStepId,
+        })
+        continue
+      }
+      if (n.action === 'charge' || n.action === 'charge_light') {
+        issues.push({
+          id: `rapid-charge-${n.id}`,
+          severity: 'warn',
+          title: `蓄力动作开启了速点 (${n.label})`,
+          detail: `「${n.label}」通常需要连续长按触发蓄力，开启速点会被拆成多次短按。`,
+          stepId: targetStepId,
+        })
+      }
+      const count = rapidTapCount(n.duration_us, n.rapid_tap)
+      if (count <= 1) {
+        issues.push({
+          id: `rapid-single-${n.id}`,
+          severity: 'warn',
+          title: `速点窗口仅触发 1 次 (${n.label})`,
+          detail: `「${n.label}」窗口时长仅够触发 1 次，建议拉长按下时长以发挥速点容错效果。`,
+          stepId: targetStepId,
+        })
+      }
+    }
+  }
+  checkRapidTap(nodes)
 
   return issues
 }

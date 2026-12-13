@@ -5,11 +5,11 @@ import { aggregateSkills, buildDpsDistribution } from './analytics'
 import { Button, fmt, stamp } from './ui'
 
 const SERIES_COLORS = [
-  { stroke: '#2F95E6', text: '#166AB8', tint: '#ECF6FE' },
-  { stroke: '#8AA62C', text: '#4A630D', tint: '#F1F7E1' },
-  { stroke: '#585CE5', text: '#4547C2', tint: '#F0F1FE' },
-  { stroke: '#16988D', text: '#0E6E66', tint: '#EBFAF8' },
-  { stroke: '#566478', text: '#424D5F', tint: '#F6F9FC' },
+  { stroke: 'var(--accent)', text: 'var(--accent-text)', tint: 'var(--accent-tint)' },
+  { stroke: 'var(--green-fill)', text: 'var(--green-text)', tint: 'var(--green-tint)' },
+  { stroke: 'var(--indigo)', text: 'var(--indigo-text)', tint: 'var(--indigo-tint)' },
+  { stroke: 'var(--teal)', text: 'var(--teal-text)', tint: 'var(--teal-tint)' },
+  { stroke: 'var(--label-2)', text: 'var(--label)', tint: 'var(--bg-grouped)' },
 ]
 
 function compactNum(v: number): string {
@@ -151,28 +151,28 @@ export function TrendLineChart({
         <Button icon={<X size={12} />} onClick={() => onSelectRun(null)}>取消锁定</Button>
       )}
       <span className="chart-legend">
-        {runsA.length > 0 && <span><i style={{ background: '#2F95E6' }} />A 组</span>}
-        {runsB.length > 0 && <span><i style={{ background: '#8AA62C' }} />B 组</span>}
-        {mode === 'overlay' && secVals.length > 0 && <span><i style={{ background: '#585CE5' }} />{secLabel}</span>}
+        {runsA.length > 0 && <span><i style={{ background: 'var(--accent)' }} />A 组</span>}
+        {runsB.length > 0 && <span><i style={{ background: 'var(--green-fill)' }} />B 组</span>}
+        {mode === 'overlay' && secVals.length > 0 && <span><i style={{ background: 'var(--indigo)' }} />{secLabel}</span>}
       </span>
     </div>
     <div className="content chart-body">
       <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg" role="img" aria-label="打桩轮次多维伤害折线图">
         <defs>
           <linearGradient id="grad-a" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2F95E6" stopOpacity="0.18" />
-            <stop offset="100%" stopColor="#2F95E6" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.01" />
           </linearGradient>
           <linearGradient id="grad-b" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#8AA62C" stopOpacity="0.15" />
-            <stop offset="100%" stopColor="#8AA62C" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="var(--green-fill)" stopOpacity="0.15" />
+            <stop offset="100%" stopColor="var(--green-fill)" stopOpacity="0.01" />
           </linearGradient>
         </defs>
         {primaryBounds.ticks.map((tk, idx) => {
           const y = yPrimary(tk)
           return <g key={idx}>
-            <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#EEF3F8" strokeWidth="1" />
-            <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="12" fill="#566478" className="svg-mono">{compactNum(tk)}</text>
+            <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--hairline)" strokeWidth="1" />
+            <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="12" fill="var(--label-2)" className="svg-mono">{compactNum(tk)}</text>
           </g>
         })}
         {mode === 'overlay' && secVals.length > 0 && secBounds.ticks.map((tk, idx) => {
@@ -180,7 +180,7 @@ export function TrendLineChart({
           const label = effectiveOverlay === 'crit' || effectiveOverlay === 'affinity'
             ? `${tk.toFixed(0)}%`
             : effectiveOverlay.startsWith('skill_cnt:') ? `${Math.round(tk)}` : compactNum(tk)
-          return <text key={`sec-${idx}`} x={W - padR + 8} y={y + 4} textAnchor="start" fontSize="12" fill="#4547C2" className="svg-mono">{label}</text>
+          return <text key={`sec-${idx}`} x={W - padR + 8} y={y + 4} textAnchor="start" fontSize="12" fill="var(--indigo-text)" className="svg-mono">{label}</text>
         })}
         {mode === 'dps' && statsA && statsA.n >= 3 && (
           <rect
@@ -188,37 +188,37 @@ export function TrendLineChart({
             y={yPrimary(statsA.p75)}
             width={plotW}
             height={Math.max(1, yPrimary(statsA.p25) - yPrimary(statsA.p75))}
-            fill="#2F95E6"
-            opacity="0.06"
+            fill="var(--accent)"
+            opacity="0.08"
           />
         )}
         {meanA != null && (
-          <line x1={padL} y1={yPrimary(meanA)} x2={W - padR} y2={yPrimary(meanA)} stroke="#2F95E6" strokeOpacity="0.45" strokeDasharray="4 4" />
+          <line x1={padL} y1={yPrimary(meanA)} x2={W - padR} y2={yPrimary(meanA)} stroke="var(--accent)" strokeOpacity="0.45" strokeDasharray="4 4" />
         )}
         {meanB != null && (
-          <line x1={padL} y1={yPrimary(meanB)} x2={W - padR} y2={yPrimary(meanB)} stroke="#8AA62C" strokeOpacity="0.55" strokeDasharray="4 4" />
+          <line x1={padL} y1={yPrimary(meanB)} x2={W - padR} y2={yPrimary(meanB)} stroke="var(--green-fill)" strokeOpacity="0.55" strokeDasharray="4 4" />
         )}
         {ptsA.length >= 2 && <path d={areaPath(ptsA)} fill="url(#grad-a)" />}
         {ptsB.length >= 2 && <path d={areaPath(ptsB)} fill="url(#grad-b)" />}
-        {ptsA.length >= 2 && <path d={linePath(ptsA)} fill="none" stroke="#2F95E6" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />}
-        {ptsB.length >= 2 && <path d={linePath(ptsB)} fill="none" stroke="#8AA62C" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />}
-        {ptsSec.length >= 2 && <path d={linePath(ptsSec)} fill="none" stroke="#585CE5" strokeWidth="1.9" strokeDasharray="5 3" strokeLinejoin="round" />}
+        {ptsA.length >= 2 && <path d={linePath(ptsA)} fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />}
+        {ptsB.length >= 2 && <path d={linePath(ptsB)} fill="none" stroke="var(--green-fill)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />}
+        {ptsSec.length >= 2 && <path d={linePath(ptsSec)} fill="none" stroke="var(--indigo)" strokeWidth="1.9" strokeDasharray="5 3" strokeLinejoin="round" />}
         {included.map((r, i) => {
           const x = xAt(i)
           const showTick = included.length <= 14 || i === 0 || i === included.length - 1 || i % Math.ceil(included.length / 8) === 0
           return showTick ? (
-            <text key={`x-${r.key}`} x={x} y={H - 8} textAnchor="middle" fontSize="12" fill="#566478" className="svg-mono">#{i + 1}</text>
+            <text key={`x-${r.key}`} x={x} y={H - 8} textAnchor="middle" fontSize="12" fill="var(--label-2)" className="svg-mono">#{i + 1}</text>
           ) : null
         })}
         {ptsSec.map(pt => (
-          <circle key={`sc-${pt.r.key}`} cx={pt.x} cy={pt.y} r="3.2" fill="#FFFFFF" stroke="#585CE5" strokeWidth="2" />
+          <circle key={`sc-${pt.r.key}`} cx={pt.x} cy={pt.y} r="3.2" fill="var(--bg-elevated)" stroke="var(--indigo)" strokeWidth="2" />
         ))}
         {included.map((r, i) => {
           const x = xAt(i)
           const y = yPrimary(getPrimary(r))
           const isSelected = selectedKey === r.key
           const isHover = activeKey === r.key
-          const col = r.group === 'B' ? '#8AA62C' : '#2F95E6'
+          const col = r.group === 'B' ? 'var(--green-fill)' : 'var(--accent)'
           return <g
             key={r.key}
             className="chart-hit"
@@ -228,7 +228,7 @@ export function TrendLineChart({
           >
             <line x1={x} y1={padT} x2={x} y2={padT + plotH} stroke={isHover ? col : 'transparent'} strokeOpacity="0.22" strokeWidth="1.5" />
             <rect x={x - 10} y={padT} width="20" height={plotH} fill="transparent" />
-            <circle cx={x} cy={y} r={isSelected ? 6 : isHover ? 5.2 : 3.8} fill={isSelected ? col : '#FFFFFF'} stroke={col} strokeWidth="2.4" />
+            <circle cx={x} cy={y} r={isSelected ? 6 : isHover ? 5.2 : 3.8} fill={isSelected ? col : 'var(--bg-elevated)'} stroke={col} strokeWidth="2.4" />
           </g>
         })}
       </svg>
@@ -323,7 +323,7 @@ export function SkillAnalyticsPanel({
                   />
                 ))}
                 {topSumShare < 99.5 && (
-                  <div className="stacked-seg" style={{ width: `${Math.max(1, 100 - topSumShare)}%`, background: '#CBD6E2' }} title={`其他技能: ${(100 - topSumShare).toFixed(1)}%`} />
+                  <div className="stacked-seg" style={{ width: `${Math.max(1, 100 - topSumShare)}%`, background: 'var(--fill-2)' }} title={`其他技能: ${(100 - topSumShare).toFixed(1)}%`} />
                 )}
               </div>
               <div className="stacked-legend">
@@ -469,14 +469,14 @@ function MultiSkillTrendSvg({
         const y = yAt(tk)
         const txt = metric === 'share' ? `${tk.toFixed(0)}%` : metric === 'count' ? `${Math.round(tk)}` : compactNum(tk)
         return <g key={idx}>
-          <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#EEF3F8" strokeWidth="1" />
-          <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="12" fill="#566478" className="svg-mono">{txt}</text>
+          <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--hairline)" strokeWidth="1" />
+          <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="12" fill="var(--label-2)" className="svg-mono">{txt}</text>
         </g>
       })}
       {runs.map((r, i) => {
         const showTick = runs.length <= 10 || i === 0 || i === runs.length - 1 || i % Math.ceil(runs.length / 6) === 0
         return showTick ? (
-          <text key={r.key} x={xAt(i)} y={H - 6} textAnchor="middle" fontSize="12" fill="#566478" className="svg-mono">#{i + 1}</text>
+          <text key={r.key} x={xAt(i)} y={H - 6} textAnchor="middle" fontSize="12" fill="var(--label-2)" className="svg-mono">#{i + 1}</text>
         ) : null
       })}
       {skills.map((sk, sIdx) => {
@@ -489,7 +489,7 @@ function MultiSkillTrendSvg({
         const d = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
         return <g key={sk.name}>
           {pts.length >= 2 && <path d={d} fill="none" stroke={col} strokeWidth="2.1" strokeLinejoin="round" />}
-          {pts.map((p, idx) => <circle key={idx} cx={p.x} cy={p.y} r="3.2" fill="#FFFFFF" stroke={col} strokeWidth="2" />)}
+          {pts.map((p, idx) => <circle key={idx} cx={p.x} cy={p.y} r="3.2" fill="var(--bg-elevated)" stroke={col} strokeWidth="2" />)}
         </g>
       })}
     </svg>
@@ -566,8 +566,8 @@ export function DistributionAndCritPanel({
       <Sparkles size={14} className="muted" />
     </div>
     <div className="content dist-panel-body">
-      {distA && renderRangeBar('A 组秒伤区间', distA, '#2F95E6', '#ECF6FE')}
-      {distB && renderRangeBar('B 组秒伤区间', distB, '#8AA62C', '#F1F7E1')}
+      {distA && renderRangeBar('A 组秒伤区间', distA, 'var(--accent)', 'var(--accent-tint)')}
+      {distB && renderRangeBar('B 组秒伤区间', distB, 'var(--green-fill)', 'var(--green-tint)')}
 
       {avgComp ? (
         <div className="crit-summary">
@@ -576,16 +576,16 @@ export function DistributionAndCritPanel({
             <small className="muted">会心率波动观察</small>
           </div>
           <div className="stacked-bar">
-            <div className="stacked-seg" style={{ width: `${avgComp.crit}%`, background: '#2F95E6' }} title={`会心 ${avgComp.crit.toFixed(1)}%`} />
-            <div className="stacked-seg" style={{ width: `${avgComp.affinity}%`, background: '#585CE5' }} title={`会意 ${avgComp.affinity.toFixed(1)}%`} />
-            <div className="stacked-seg" style={{ width: `${avgComp.normal}%`, background: '#8AA62C' }} title={`普通 ${avgComp.normal.toFixed(1)}%`} />
-            <div className="stacked-seg" style={{ width: `${avgComp.abrasion}%`, background: '#94A3B8' }} title={`擦伤 ${avgComp.abrasion.toFixed(1)}%`} />
+            <div className="stacked-seg" style={{ width: `${avgComp.crit}%`, background: 'var(--accent)' }} title={`会心 ${avgComp.crit.toFixed(1)}%`} />
+            <div className="stacked-seg" style={{ width: `${avgComp.affinity}%`, background: 'var(--indigo)' }} title={`会意 ${avgComp.affinity.toFixed(1)}%`} />
+            <div className="stacked-seg" style={{ width: `${avgComp.normal}%`, background: 'var(--green-fill)' }} title={`普通 ${avgComp.normal.toFixed(1)}%`} />
+            <div className="stacked-seg" style={{ width: `${avgComp.abrasion}%`, background: 'var(--label-3)' }} title={`擦伤 ${avgComp.abrasion.toFixed(1)}%`} />
           </div>
           <div className="stacked-legend">
-            <span><i style={{ background: '#2F95E6' }} />会心 <code>{avgComp.crit.toFixed(1)}%</code></span>
-            <span><i style={{ background: '#585CE5' }} />会意 <code>{avgComp.affinity.toFixed(1)}%</code></span>
-            <span><i style={{ background: '#8AA62C' }} />普通 <code>{avgComp.normal.toFixed(1)}%</code></span>
-            <span><i style={{ background: '#94A3B8' }} />擦伤 <code>{avgComp.abrasion.toFixed(1)}%</code></span>
+            <span><i style={{ background: 'var(--accent)' }} />会心 <code>{avgComp.crit.toFixed(1)}%</code></span>
+            <span><i style={{ background: 'var(--indigo)' }} />会意 <code>{avgComp.affinity.toFixed(1)}%</code></span>
+            <span><i style={{ background: 'var(--green-fill)' }} />普通 <code>{avgComp.normal.toFixed(1)}%</code></span>
+            <span><i style={{ background: 'var(--label-3)' }} />擦伤 <code>{avgComp.abrasion.toFixed(1)}%</code></span>
           </div>
         </div>
       ) : (

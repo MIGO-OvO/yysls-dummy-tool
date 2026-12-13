@@ -51,6 +51,8 @@ pub struct RecordedOp {
     pub direction: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir_lead_us: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapid_tap: Option<RapidTap>,
     #[serde(default)]
     pub atoms: Vec<Atom>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -690,6 +692,7 @@ pub fn analyze_recording(
                     duration_us: 0,
                     direction,
                     dir_lead_us: None,
+                    rapid_tap: None,
                     atoms: vec![first],
                     recorded_chord,
                     down_order: a.order,
@@ -763,6 +766,7 @@ pub fn analyze_recording(
                     duration_us: 0,
                     direction: vec![],
                     dir_lead_us: None,
+                    rapid_tap: None,
                     atoms: vec![atom],
                     recorded_chord,
                     down_order: a.order,
@@ -1009,11 +1013,20 @@ pub fn convert_with_ops(
             vec![]
         };
         step.dir_lead_us = op.dir_lead_us;
+        step.rapid_tap = op.rapid_tap.filter(valid_rapid_tap);
         step.down_order = 0;
         step.up_order = 0;
 
         if step.kind == Kind::Action && !step.action.is_empty() && keymap.bindings.contains_key(&step.action)
         {
+            if keymap
+                .bindings
+                .get(&step.action)
+                .and_then(|chord| chord.last())
+                .is_some_and(|code| wheel(code))
+            {
+                step.rapid_tap = None;
+            }
             // Keep editable Action node
             if repaired && !step.label.ends_with("（补松开）") && was_clipped_tail {
                 step.label.push_str("（补松开）");
@@ -1095,6 +1108,19 @@ pub fn convert_with_ops(
                     }
                 }
                 step.atoms = atoms;
+            }
+            if step.literal_input
+                || step
+                    .recorded_trigger()
+                    .is_none_or(|(a, _)| a.op != Op::Down)
+                || (!step.action.is_empty()
+                    && keymap
+                        .bindings
+                        .get(&step.action)
+                        .and_then(|chord| chord.last())
+                        .is_some_and(|code| wheel(code)))
+            {
+                step.rapid_tap = None;
             }
         }
         nodes.push(step);

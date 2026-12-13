@@ -1,17 +1,18 @@
 import { Fragment, useEffect, useState } from 'react'
 import {
-  ChevronDown, ChevronRight, CircleDot, Download, Gamepad2, Keyboard, Mouse, RotateCcw, Save,
+  ChevronDown, ChevronRight, CircleDot, Download, Gamepad2, Keyboard, Mouse, MousePointerClick, RotateCcw, Save,
   Split, Square, Swords, Trash2, Upload, Wand2, XCircle,
 } from 'lucide-react'
 import { call, download, type Guard } from './ipc'
 import { common, keyLabel } from './keys'
-import { fromSeconds, seconds, toSeconds, us } from './timing'
+import { estimateMashRapidTap, fromSeconds, seconds, supportsRapidTap, toSeconds, us } from './timing'
 import type {
   Controls, MashKeep, MovementMode, Project, RecordedOp, RecordingAnalyzeOptions,
   RecordingPreview, RecordSummary,
 } from './types'
 import { Button, ConfirmDialog, Empty, Field, FieldGroup, IconButton, NumberField, PromptDialog, stamp } from './ui'
 import { DirectionPad } from './DirectionPad'
+import { RapidTapPad } from './RapidTapPad'
 import { useSavedState } from './workspace'
 
 interface Props {
@@ -162,6 +163,7 @@ export function RecordingStudio({
         up_order: tap.up_order,
         repaired: Boolean(tap.repaired),
         direction: tap.direction ?? target.direction,
+        rapid_tap: undefined,
         mash_burst: [],
         selected_tap: 0,
       }))
@@ -373,11 +375,13 @@ export function RecordingStudio({
                             onChange={e => {
                               const act = e.target.value
                               const nextLabel = wLabels[act] || common[act] || (act || op.label)
+                              const trigger = session.project.keymap.bindings[act]?.at(-1)
                               updateOp(op.id, o => ({
                                 ...o,
                                 action: act,
                                 label: nextLabel,
                                 kind: act ? 'action' : 'combo',
+                                rapid_tap: trigger?.startsWith('Wheel') ? undefined : o.rapid_tap,
                               }))
                             }}
                           >
@@ -403,6 +407,20 @@ export function RecordingStudio({
                         </td>
                         <td>
                           <div className="op-meta-cell">
+                            {supportsRapidTap(op, session.project.keymap) && (
+                              <RapidTapPad
+                                compact
+                                rapidTap={op.rapid_tap}
+                                durationUs={op.duration_us}
+                                label={`${op.label} 速点`}
+                                onChange={rapid_tap => updateOp(op.id, o => ({ ...o, rapid_tap }))}
+                                onExpandDuration={dur => updateOp(op.id, o => ({
+                                  ...o,
+                                  duration_us: dur,
+                                  atoms: o.atoms.map((a, idx, all) => idx === all.length - 1 && a.op === 'up' ? { ...a, at_us: dur } : a),
+                                }))}
+                              />
+                            )}
                             {burstCount > 1 && (
                               <button
                                 type="button"
@@ -424,7 +442,40 @@ export function RecordingStudio({
                             <div className="mash-drawer">
                               <div className="between">
                                 <span>点选要采用的触发时刻（本次连点共 {burstCount} 次敲击）：</span>
-                                <Button icon={<Split size={12} />} onClick={() => splitBurst(op.id)}>拆分为独立操作</Button>
+                                <div className="row">
+                                  <Button
+                                    accent
+                                    icon={<MousePointerClick size={12} />}
+                                    onClick={() => {
+                                      const burst = op.mash_burst ?? []
+                                      if (burst.length < 2) return
+                                      const first = burst[0]
+                                      const last = burst[burst.length - 1]
+                                      const windowDur = Math.max(first.duration_us, (last.start_us + last.duration_us) - first.start_us)
+                                      const rapid_tap = estimateMashRapidTap(burst)
+                                      updateOp(op.id, o => ({
+                                        ...o,
+                                        start_us: first.start_us,
+                                        duration_us: windowDur,
+                                        down_order: first.down_order,
+                                        up_order: last.up_order,
+                                        repaired: Boolean(first.repaired || last.repaired),
+                                        rapid_tap,
+                                        atoms: o.atoms.map((a, idx, all) =>
+                                          idx === all.length - 1 && a.op === 'up'
+                                            ? { ...a, at_us: windowDur, repaired: Boolean(last.repaired) }
+                                            : a,
+                                        ),
+                                        mash_burst: [],
+                                        selected_tap: 0,
+                                      }))
+                                      setExpandedBurst(null)
+                                    }}
+                                  >
+                                    转为速点窗口
+                                  </Button>
+                                  <Button icon={<Split size={12} />} onClick={() => splitBurst(op.id)}>拆分为独立操作</Button>
+                                </div>
                               </div>
                               <div className="mash-taps">
                                 {op.mash_burst.map((tap, idx) => (
