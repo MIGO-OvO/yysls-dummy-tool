@@ -1,5 +1,11 @@
 # 验证报告
 
+## 0.1.15
+
+- **水墨剑客 LOGO 全端替换**：基于 1024×1024 原图生成并更新 [logo.png](../src/assets/logo.png)（512×512 RGBA）、[128x128.png](../src-tauri/icons/128x128.png)（128×128 RGBA）与 7 帧 [icon.ico](../src-tauri/icons/icon.ico)（`16..256 px`），同步接入 [WindowBar.tsx](../src/WindowBar.tsx) 标题栏徽标与 [index.html](../index.html) Favicon。
+- **「玄墨·留白 (Ink & Void)」UI/UX 全面重构**（[style.css](../src/style.css)、[WindowBar.tsx](../src/WindowBar.tsx)、[DESIGN.md](../DESIGN.md)、[ink-wuxia-ui-ux-design.html](ink-wuxia-ui-ux-design.html)）：遵循 60-30-9-1 水墨配比与 `0px / 2px` 刃口几何，取消玻璃模糊与弥散投影，改以五阶墨色明度与 `1px` 细线构筑排轴脊线、3 栏工作台、无斑马纹数据表、宋体品牌题头与朱砂方印「衡」、墨衡遥测舱及 `400×56px` 游戏置顶悬浮窗，完整支持系统浅色（宣纸·昼）与深色（玄墨·夜）自适应。
+- **验证**：`npm run build`、`npm test`、`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --test workbench` 及无头 Edge 桌面 E2E 测试（含 `1440×860`、`1040×680`、浅色与深色双外观视觉检查、标题栏拖动热区、8 向罗盘、速点容错、连招组、F7 问题点排查、OCR 统计及更新弹窗 `v0.1.15 → v0.1.16`）全部通过。
+
 ## 0.1.14
 
 - **无边框标题栏窗口拖动修复**（[WindowBar.tsx](../src/WindowBar.tsx)、[style.css](../src/style.css)）：将 `data-tauri-drag-region` 扩展至整条标题栏，移除原仅 16–32 px 的窄占位条，使标题栏左右留白、品牌区域与状态胶囊非交互文字区域均支持左键拖动及双击最大化/还原，同时保持交互控件正常响应。

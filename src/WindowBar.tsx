@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { CloudDownload, Copy, Minus, PanelLeft, Square, Swords, X } from 'lucide-react'
+import { CloudDownload, Copy, Minus, PanelLeft, Square, X } from 'lucide-react'
+import brandLogo from './assets/logo.png'
 import type { Guard } from './ipc'
 
 export function WindowBar({
@@ -65,8 +66,9 @@ export function WindowBar({
           <PanelLeft size={16} strokeWidth={1.8} />
         </button>
       )}
-      <span className="brand-logo" aria-hidden="true"><Swords size={14} strokeWidth={1.9} /></span>
+      <span className="brand-logo" aria-hidden="true"><img src={brandLogo} alt="" /></span>
       <strong>砺衡</strong>
+      <span className="brand-seal" aria-hidden="true">衡</span>
     </div>
     {children && <div className="window-nav">{children}</div>}
     {telemetry && <div className="window-telemetry">{telemetry}</div>}

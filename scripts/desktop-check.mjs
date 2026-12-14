@@ -230,12 +230,12 @@ try {
       metadata: { currentWindow: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++uid, fn); return uid },
       async invoke(cmd, args = {}) {
-        if (cmd === 'plugin:app|version') return '0.1.14'
+        if (cmd === 'plugin:app|version') return '0.1.15'
         if (cmd === 'check_update') {
           mock.updateChecks = (mock.updateChecks ?? 0) + 1
           const mode = mock.updateMode ?? 'current'
           if (mode === 'error') throw Error('无法连接 GitHub，请检查网络后重试')
-          return mode === 'newer' ? '0.1.15' : null
+          return mode === 'newer' ? '0.1.16' : null
         }
         if (cmd === 'install_update') { mock.installVersion = args.version; return null }
         if (cmd === 'plugin:window|is_maximized') return maximized
@@ -566,10 +566,10 @@ try {
   const checkUpdate = updateDialog.getByRole('button', { name: '检查更新' })
   await page.waitForFunction(() => window.__wbqa.updateChecks >= 1)
   await updateButton.click()
-  await updateDialog.getByText('当前版本 v0.1.14').waitFor()
+  await updateDialog.getByText('当前版本 v0.1.15').waitFor()
   await page.evaluate(() => { window.__wbqa.updateMode = 'newer' })
   await checkUpdate.click()
-  await updateDialog.getByText('发现 v0.1.15。安装后将重新打开程序。').waitFor()
+  await updateDialog.getByText('发现 v0.1.16。安装后将重新打开程序。').waitFor()
   await page.screenshot({ path: output + '/update-1040.png' })
   await page.keyboard.press('Escape')
   await updateDialog.waitFor({ state: 'hidden' })
@@ -774,7 +774,7 @@ try {
   await page.screenshot({ path: output + '/workspace-long-axis.png' })
 
   assert.deepEqual(errors, [])
-  console.log('Headless Edge UI passed: Apple Design Liquid Glass 5-view shell, single-column spine table + rapid-tap tolerance + combo groups + F7 issue markers + multi-dimensional stats + 1440x860 & 1040x680 layout.')
+  console.log('Headless Edge UI passed: Ink & Void 5-view shell, single-column spine table + rapid-tap tolerance + combo groups + F7 issue markers + multi-dimensional stats + 1440x860 & 1040x680 layout.')
 } finally {
   await browser?.close()
   server.kill()

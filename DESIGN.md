@@ -1,56 +1,47 @@
 ---
 name: 砺衡 · 燕云打桩工作台
-description: Apple Design (macOS 26 / Liquid Glass) desktop workbench for Where Winds Meet rotation authoring, recording refinement, rapid-tap tolerance, and DPS benchmarking.
+description: Ink & Void (玄墨·留白) Neo-Chinese precision desktop workbench for Where Winds Meet rotation authoring, recording refinement, rapid-tap tolerance, and DPS benchmarking.
 colors:
-  bg-grouped-light: "#f2f2f7"
-  bg-cell-light: "#ffffff"
-  bg-grouped-dark: "#000000"
-  bg-cell-dark: "#1c1c1e"
-  label-light: "#000000"
-  label-2-light: "rgba(60, 60, 67, 0.73)"
-  label-dark: "#ffffff"
-  label-2-dark: "rgba(235, 235, 245, 0.6)"
-  accent-light: "#007aff"
-  accent-fill-light: "#0071ec"
-  accent-text-light: "#0062ce"
-  accent-dark: "#0a84ff"
-  accent-fill-dark: "#0974df"
-  accent-text-dark: "#3f9eff"
-  green-text-light: "#1b7a34"
-  green-text-dark: "#4ee072"
-  red-text-light: "#c9231b"
-  red-text-dark: "#ff746d"
-  indigo-text-light: "#4442b8"
-  indigo-text-dark: "#9a99ff"
-  orange-text-light: "#a85300"
-  orange-text-dark: "#ffbc57"
+  bg-void-light: "#ffffff"
+  bg-paper-light: "#f7f6f2"
+  bg-void-dark: "#0d0d0d"
+  bg-paper-dark: "#151514"
+  ink-obsidian-light: "#0d0d0d"
+  ink-smoke-light: "#5a5a5a"
+  ink-obsidian-dark: "#f2f1ec"
+  ink-smoke-dark: "#a3a29c"
+  accent-cinnabar-light: "#b93a32"
+  accent-cinnabar-dark: "#e06259"
+  accent-bamboo-light: "#2f5747"
+  accent-bamboo-dark: "#7bc2a6"
+  accent-indigo-light: "#2c4a5c"
+  accent-indigo-dark: "#8ab8d4"
+  accent-ochre-light: "#7d5025"
+  accent-ochre-dark: "#e0ae7a"
 ---
 
-# Design System: 砺衡 · 燕云打桩工作台 (Apple Design / Liquid Glass)
+# Design System: 砺衡 · 燕云打桩工作台 (玄墨·留白 Ink & Void)
 
 ## Overview
 
-砺衡桌面工作台（`v0.1.13`）采用遵循 **Apple Human Interface Guidelines (macOS 26 / Liquid Glass)** 的双层材质工作台架构，彻底脱离冷雾白 Bento 卡片体系，转向系统级原生浅色 / 深色自适应外观：
+砺衡桌面工作台（`v0.1.15`）采用与水墨剑客 LOGO 视觉一脉相承的 **「玄墨·留白 (Ink & Void)」** 极简新中式高精度工作台架构，彻底脱离毛玻璃材质与高饱和弥散投影，遵循 **60-30-9-1** 水墨比例与 **0px / 2px 刃口几何**，并完整自适应系统浅色（宣纸·昼）与深色（玄墨·夜）外观：
 
-- **两层材质纪律（`materials.md › Liquid Glass`）**：
-  - **功能浮层（仅此处使用 Liquid Glass）**：`48px` 集成标题栏（含实时遥测 LCD 胶囊）、可折叠 `224px` 左侧 Source-List 边栏（含工作台导航与流派方案库）、文档子工具栏、序列顶部多选浮动批改胶囊、8 向方向盘与速点节拍弹窗（Popover）及全局通知胶囊。
-  - **内容层（纯语义不透明表面，禁止玻璃模糊）**：`NavigationSplitView` 三栏排轴区与 0.5px 细分割线（`split-views.md › Desktop (macOS)`）、分组圆角容器（`--bg-cell` 承托于 `--bg-grouped`）、macOS 交替行数据表。
-- **顶部遥测 LCD 与上置时间概览（`layout.md › Desktop (macOS)`）**：避免在窗口底边放置关键信息与操作控件，将实时遥测胶囊嵌入集成标题栏，将可折叠多轨时间概览置顶于三栏序列之上。
-- **自动浅色 / 深色与无障碍基线（`dark-mode.md › Best practices`、`accessibility.md › Vision`）**：应用内不提供外观手动切换开关，完全跟随系统 `prefers-color-scheme`、减弱透明（`prefers-reduced-transparency`）、减弱动态效果（`prefers-reduced-motion`）与增强对比度（`prefers-contrast: more`）。
+- **60-30-9-1 墨色配比与五阶墨色层级**：
+  - **60% 留白 (`--bg`)**：昼 `#ffffff` / 夜 `#0d0d0d`，用于排轴序列主画布、数据面板与标题栏底色，与纯白宣底水墨侠客徽标无缝相融。
+  - **30% 宣纸 (`--bg-paper`)**：昼 `#f7f6f2` / 夜 `#151514`，用于 224px 可折叠左侧导航边栏、招式库、右侧精修检查器、时间概览区及表头底色。
+  - **9% 焦墨 (`--ink-cta`)**：昼 `#0d0d0d` / 夜 `#f2f1ec`，锚定主行动按钮、选中步骤 1px 聚焦边框、分段控制器高亮态与浮动提示。
+  - **≤1% 传统矿物点睛**：严格保留给状态指示与核心标记——朱砂（录制 / 负间隔重叠 / 危险 / 品牌印章「衡」）、竹青（待命就绪 / 8 向方向输入 / OCR 通过）、石青（打桩执行 / 选中步 / 统计基准线）、墨靛（连点簇折叠 / 速点容错）、赭石（非阻断等待 / 后摇提醒）。
+- **刃口几何与飞白动效（零玻璃模糊、零弥散阴影）**：
+  - 所有容器、面板、排轴步骤行与弹窗使用 `0px` 锐角与 `1px` 清墨分割线（`#d8d7d2` / `#2b2b29`）；按钮、输入框、分段控制器与徽标采用 `2px` 极微圆角。
+  - 交互过渡采用快出慢收的飞白曲线（`cubic-bezier(0.16, 1, 0.3, 1)`），无多余弹性或弥散阴影。
+- **自动浅色 / 深色与无障碍基线**：完全跟随系统 `prefers-color-scheme`、`prefers-reduced-motion` 与 `prefers-contrast: more`，所有文本与语义控件均满足 **WCAG AA ≥ 4.5:1**（核心焦墨/留白对比度达 `19.4:1`）。
 
 ## Color & Contrast Verification
 
-所有前景文本与交互背景在浅色与深色模式下均经过 `contrast.mjs` 实测，满足 **WCAG AA ≥ 4.5:1**：
-
-- **浅色核心**：主文本/分组底 `18.82:1`，次级文本/单元格 `4.88:1`，次级文本/分组底 `4.59:1`，占位符 `4.60:1`，强调按钮白字/蓝底 `4.59:1`，着色按钮蓝字 `5.01:1`。
-- **深色核心**：主文本/分组底 `21.00:1`，次级文本/单元格 `5.95:1`，次级文本/分组底 `6.36:1`，占位符 `5.92:1`，强调按钮白字/蓝底 `4.59:1`，着色按钮蓝字 `4.58:1`。
-- **语义状态（必须图标 + 文本 + 色彩共同表达，不依赖单色）**：
-  - 系统绿（待命就绪 / 方向激活 / OCR 已读）：浅色 `#1b7a34`（`5.41:1`），深色 `#4ee072`（`8.74:1`）。
-  - 系统靛紫（倒计时 / 有限循环 / 窗口速点容错 / 连点簇折叠）：浅色 `#4442b8`（`7.73:1`），深色 `#9a99ff`（`6.29:1`）。
-  - 系统橙（非阻断后摇覆盖提示）：浅色 `#a85300`（`5.38:1`），深色 `#ffbc57`（`8.89:1`）。
-  - 系统红（手打录制中 / 负间隔重叠冲突 / 危险删除）：浅色 `#c9231b`（`5.62:1`），深色 `#ff746d`（`6.12:1`）。
+- **宣纸·昼（Light）**：焦墨 `#0d0d0d` / 留白 `#ffffff` `19.4:1`，重墨 `#5a5a5a` / 留白 `6.9:1`，淡墨 `#6b6b6b` / 宣纸 `#f7f6f2` `4.9:1`，朱砂 `#a32e27` / 微底 `#fbf1f0` `6.1:1`，竹青 `#2f5747` / 微底 `#eff5f2` `7.4:1`，石青 `#2c4a5c` / 微底 `#eef3f6` `8.1:1`。
+- **玄墨·夜（Dark）**：宣白 `#f2f1ec` / 玄墨 `#0d0d0d` `17.3:1`，次文 `#a3a29c` / 墨纸 `#151514` `7.2:1`，朱砂亮 `#f07c73` / 深微底 `#241514` `6.2:1`，竹青亮 `#7bc2a6` / 深微底 `#131e1a` `7.9:1`，石青亮 `#8ab8d4` / 深微底 `#131b20` `7.6:1`。
 
 ## Typography & Layout Rules
 
-- **系统字体栈（`typography.md › Using system fonts`）**：正文采用 `-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI Variable Text", system-ui, sans-serif`；所有时刻、按住时长、间隔、速点节拍与微秒调度误差强制 `ui-monospace` + `tabular-nums`。
-- **按钮克制（`buttons.md › Style` & `Role`）**：每个主视图仅保留 1 个 `--accent-fill` 主行动按钮；危险确认对话框默认聚焦「取消」，破坏性按钮绝不设为默认主按钮。
+- **字体分工**：品牌名「砺衡」、印章「衡」及面板主标题使用衬线栈（`"Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif`）确立江湖气象；操作按钮、导航、表格表单使用系统无衬线；所有时刻、按住时长、微秒误差、速点节拍与 DPS 强制 `"Cascadia Mono", ui-monospace` + `tabular-nums`。
+- **操作克制**：每个主视图仅保留 1 个 `--ink-cta` 主行动按钮；集成标题栏与游戏内 `400×56px` 穿透悬浮窗保持紧凑尺寸，保证拖动热区与全屏游戏叠加零遮挡。

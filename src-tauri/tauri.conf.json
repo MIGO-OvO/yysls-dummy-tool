@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "砺衡",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "identifier": "io.github.migo-ovo.yysls-dummy-tool",
   "build": {
     "features": ["elevated-app"],
@@ -21,7 +21,7 @@
         "minHeight": 680,
         "dragDropEnabled": false,
         "decorations": false,
-        "backgroundColor": "#F2F2F7"
+        "backgroundColor": "#FFFFFF"
       },
       {
         "label": "hud",
@@ -37,7 +37,7 @@
         "minimizable": false,
         "focus": false,
         "visible": false,
-        "backgroundColor": "#14161A"
+        "backgroundColor": "#0D0D0D"
       }
     ],
     "security": {
