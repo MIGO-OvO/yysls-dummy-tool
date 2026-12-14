@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { CloudDownload, Copy, Minus, PanelLeft, Square, Swords, X } from 'lucide-react'
@@ -36,7 +36,22 @@ export function WindowBar({
   }, [current, guard])
 
   const toggle = maximized ? '还原窗口' : '最大化'
-  return <header className="window-titlebar">
+  const onTitlebarMouseDown = (e: ReactMouseEvent<HTMLElement>) => {
+    if (!current || e.button !== 0) return
+    const target = e.target as HTMLElement | null
+    if (!target || target === e.currentTarget) return
+    if (target.closest('button, input, select, textarea, a, option, [role="button"]')) return
+    e.preventDefault()
+    if (e.detail === 2) {
+      guard(async () => {
+        await current.toggleMaximize()
+        setMaximized(await current.isMaximized())
+      })
+    } else {
+      guard(() => current.startDragging())
+    }
+  }
+  return <header className="window-titlebar" data-tauri-drag-region onMouseDown={onTitlebarMouseDown}>
     <div className="window-brand">
       {onToggleSidebar && (
         <button
@@ -55,7 +70,6 @@ export function WindowBar({
     </div>
     {children && <div className="window-nav">{children}</div>}
     {telemetry && <div className="window-telemetry">{telemetry}</div>}
-    <div className="window-drag" data-tauri-drag-region />
     <div className="window-buttons">
       {current && onUpdate && <button type="button" className={`window-update ${updateVersion ? 'has-update' : ''}`}
         title={updateVersion ? `发现新版本 v${updateVersion}` : '软件更新'} aria-label="软件更新" onClick={onUpdate}>

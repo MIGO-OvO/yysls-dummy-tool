@@ -318,6 +318,7 @@
   .window-titlebar {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
     height: var(--titlebar-h);
     flex: none;
@@ -336,7 +337,9 @@
     gap: 8px;
     flex: none;
     padding-right: 4px;
+    pointer-events: none;
   }
+  .window-brand button { pointer-events: auto; }
   .sidebar-toggle-btn {
     width: 28px;
     height: 28px;
@@ -368,16 +371,11 @@
     color: var(--label);
   }
   .window-telemetry {
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-  }
-  .window-drag {
-    flex: 0 1 32px;
-    min-width: 16px;
-    height: 100%;
   }
   .window-buttons {
     display: flex;

@@ -230,7 +230,7 @@ try {
       metadata: { currentWindow: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++uid, fn); return uid },
       async invoke(cmd, args = {}) {
-        if (cmd === 'plugin:app|version') return '0.1.13'
+        if (cmd === 'plugin:app|version') return '0.1.14'
         if (cmd === 'check_update') {
           mock.updateChecks = (mock.updateChecks ?? 0) + 1
           const mode = mock.updateMode ?? 'current'
@@ -240,6 +240,7 @@ try {
         if (cmd === 'install_update') { mock.installVersion = args.version; return null }
         if (cmd === 'plugin:window|is_maximized') return maximized
         if (cmd === 'plugin:window|toggle_maximize') { maximized = !maximized; return null }
+        if (cmd === 'plugin:window|start_dragging') { mock.dragStarts = (mock.dragStarts ?? 0) + 1; return null }
         if (cmd === 'plugin:window|minimize') { mock.lastWindowCommand = cmd; return null }
         if (cmd === 'plugin:window|close') {
           mock.lastWindowCommand = cmd
@@ -483,6 +484,32 @@ try {
   await page.goto('http://127.0.0.1:' + port)
   await page.locator('.axis-editor').waitFor()
   assert.equal(await page.locator('[data-tauri-drag-region]').count(), 1)
+  const dragBox = await page.locator('[data-tauri-drag-region]').boundingBox()
+  assert.ok(dragBox && dragBox.width >= 1400)
+  const emptyAreaHitsDrag = await page.evaluate(() => {
+    const titlebar = document.querySelector('[data-tauri-drag-region]')
+    const brand = document.querySelector('.window-brand')?.getBoundingClientRect()
+    const capsule = document.querySelector('.telemetry-lcd-capsule')?.getBoundingClientRect()
+    const buttons = document.querySelector('.window-buttons')?.getBoundingClientRect()
+    if (!titlebar || !brand || !capsule || !buttons) return false
+    const leftX = (brand.right + capsule.left) / 2
+    const rightX = (capsule.right + buttons.left) / 2
+    const midY = brand.top + brand.height / 2
+    return document.elementFromPoint(leftX, midY) === titlebar
+      && document.elementFromPoint(rightX, midY) === titlebar
+  })
+  assert.equal(emptyAreaHitsDrag, true)
+  const telemetryLabelBox = await page.locator('.telemetry-copy strong').boundingBox()
+  assert.ok(telemetryLabelBox)
+  await page.mouse.move(telemetryLabelBox.x + telemetryLabelBox.width / 2, telemetryLabelBox.y + telemetryLabelBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.waitForFunction(() => window.__wbqa.dragStarts === 1)
+  await page.getByRole('button', { name: '切换侧边栏', exact: true }).click()
+  await page.locator('.app-sidebar.collapsed').waitFor()
+  await page.getByRole('button', { name: '切换侧边栏', exact: true }).click()
+  await page.locator('.app-sidebar:not(.collapsed)').waitFor()
+  assert.equal(await page.evaluate(() => window.__wbqa.dragStarts), 1)
   assert.equal(await page.locator('.side-rail button').count(), 5)
   // Auto-armed immediately on startup once target window is detected
   await page.locator('.telemetry-bar').getByText('F10 打桩待命').waitFor()
@@ -539,7 +566,7 @@ try {
   const checkUpdate = updateDialog.getByRole('button', { name: '检查更新' })
   await page.waitForFunction(() => window.__wbqa.updateChecks >= 1)
   await updateButton.click()
-  await updateDialog.getByText('当前版本 v0.1.13').waitFor()
+  await updateDialog.getByText('当前版本 v0.1.14').waitFor()
   await page.evaluate(() => { window.__wbqa.updateMode = 'newer' })
   await checkUpdate.click()
   await updateDialog.getByText('发现 v0.1.15。安装后将重新打开程序。').waitFor()

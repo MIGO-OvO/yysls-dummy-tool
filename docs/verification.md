@@ -1,5 +1,10 @@
 # 验证报告
 
+## 0.1.14
+
+- **无边框标题栏窗口拖动修复**（[WindowBar.tsx](../src/WindowBar.tsx)、[style.css](../src/style.css)）：将 `data-tauri-drag-region` 扩展至整条标题栏，移除原仅 16–32 px 的窄占位条，使标题栏左右留白、品牌区域与状态胶囊非交互文字区域均支持左键拖动及双击最大化/还原，同时保持交互控件正常响应。
+- **验证**：`npm test`、`npm run build`、`cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --test workbench` 及 [desktop-check.mjs](../scripts/desktop-check.mjs) 标题栏热区与 `startDragging` 回归断言全部通过。
+
 ## 0.1.13
 
 - **Apple Design (macOS 26 / Liquid Glass) 视觉与交互全面重构**：采用双层材质架构——功能层 chrome（标题栏、侧边栏 `app-sidebar`、子工具栏 `projectbar`、悬浮弹窗、Toast 与多选浮动工具条）应用半透明渐变折射 Glass 材质，内容层严格保持原生分组背景与不透明表格单元格，支持系统浅色/深色（`prefers-color-scheme: dark`）无缝自适应，同步更新 [DESIGN.md](../DESIGN.md) 与可交互设计稿 [docs/apple-design-redesign.html](apple-design-redesign.html)。
